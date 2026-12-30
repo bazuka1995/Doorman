@@ -10,6 +10,9 @@ import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -20,10 +23,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.doorman.DoorState
+import dev.doorman.GUEST_MINUTES
 import dev.doorman.R
 import dev.doorman.data.Makers
 import dev.doorman.rules.Now
 import dev.doorman.rules.tick
+import dev.doorman.tail
 import dev.doorman.ui.*
 
 /**
@@ -35,6 +40,7 @@ fun IslandPage(state: DoorState, now: Now, makers: Makers, locked: Boolean, act:
     val c = MaterialTheme.colorScheme
     val shown = if (state.on) state.copy(book = state.book.tick(now)) else state
     val can = state.hasPage && !state.changing && !locked
+    var answered by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val back by animateColorAsState(if (state.on) c.primary else c.surfaceContainerHighest, label = "switch")
         val front by animateColorAsState(if (state.on) c.onPrimary else c.onSurface, label = "words")
@@ -51,6 +57,20 @@ fun IslandPage(state: DoorState, now: Now, makers: Makers, locked: Boolean, act:
             }
         }
         if (!shown.on) return@Column
+        val asking = if (can) shown.waiting(now) else emptyList()
+        asking.take(MOST_WAITING).forEach { d ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
+                Text("${d.name ?: d.hostName ?: "Unknown device (${d.mac.tail()})"} wants to join", color = c.onSurface, style = MaterialTheme.typography.bodyLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button({ answered = d.mac; act { allow(d.mac) } }) { Text("Allow") }
+                    FilledTonalButton({ answered = d.mac; act { guest(d.mac, GUEST_MINUTES) } }) { Text("For 1 hour") }
+                    TextButton({ act { block(d.mac) } }) { Text("Block", color = c.error) }
+                }
+            }
+        }
+        // Android can't call it back in.
+        answered?.let { mac -> if (can && shown.book.devices[mac]?.allowed(now) == true && mac !in shown.book.present)
+            Text("Allowed. Now connect again on that device.", Modifier.padding(horizontal = 6.dp, vertical = 4.dp), c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
         shown.book.session?.ends?.let { ends ->
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.Rounded.Timer, null, Modifier.size(20.dp), tint = c.onSurfaceVariant)

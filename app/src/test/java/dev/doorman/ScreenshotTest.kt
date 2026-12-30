@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import org.junit.Assert.assertNull
 import dev.doorman.island.islandPayload
 import dev.doorman.island.islandLine
+import dev.doorman.island.IslandLink
 import dev.doorman.island.IslandPage
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
@@ -163,6 +164,26 @@ class ScreenshotTest {
         island("on", past); rule.onNodeWithText("43 min left").assertExists()
         rule.onNodeWithText("+15 min").performClick(); rule.onNode(isToggleable()).performClick(); assertEquals(2, asked.size)
     }
+    @Test fun `who wants to join can be let in from the Island`() {
+        var s by mutableStateOf(on)
+        rule.setContent { DoormanTheme(true) { IslandPage(s, now, makers, false) { asked += "act" } } }
+        rule.onNodeWithText("Unknown device (3f:a2) wants to join").assertExists()
+        rule.onNodeWithText("Allow").performClick(); assertEquals(1, asked.size)
+        s = on.copy(book = on.book.with(asking.copy(standing = Standing.Allowed))); rule.waitForIdle()
+        rule.onNodeWithText("Allow").assertDoesNotExist(); rule.onNodeWithText("Now connect again", substring = true).assertExists()
+    }
+    @Test fun islandAsking() = island("asking", on)
+    @Test fun `on a locked phone the Island lets nobody in`() { island("locked-asking", on, locked = true); rule.onNodeWithText("wants to join", substring = true).assertDoesNotExist(); rule.onNodeWithText("Allow").assertDoesNotExist() }
+
+    @Test fun `with the Island the lasting notification can go`() {
+        var a by mutableStateOf(Around(island = IslandLink.Connected, watchNotice = { asked += "page" }))
+        rule.setContent { DoormanTheme(false) { Frame(on, now, makers, {}, a, startTab = Tab.Settings) } }
+        rule.onNodeWithText("Hide the lasting notification").performScrollTo().performClick(); assertEquals(listOf("page"), asked); shot("settings-island")
+        a = a.copy(watchHidden = true); rule.waitForIdle(); rule.onNodeWithText("The lasting notification is hidden").assertExists()
+        a = a.copy(mayNotify = false); rule.waitForIdle(); rule.onNodeWithText("The lasting notification is hidden").assertDoesNotExist(); rule.onNodeWithText("in the Island, without a sound", substring = true).assertExists()
+        a = a.copy(island = IslandLink.NotInstalled); rule.waitForIdle(); rule.onNodeWithText("Without them, nobody is asked", substring = true).assertExists()
+    }
+
     @Test fun islandLight() = island("light", past, dark = false)
     @Test fun islandOff() = island("off", off)
     @Test fun `the Island on a locked phone names nobody and changes nothing`() {
@@ -171,7 +192,9 @@ class ScreenshotTest {
         rule.onNode(isToggleable()).assertIsNotEnabled()
     }
     @Test fun `the Island's card`() {
-        assertEquals("On, 3 devices, until " + clockTime(now.wall + 37 * MIN), islandLine(on, now)); assertEquals("Off", islandLine(off, now))
+        val quiet = on.copy(book = on.book.with(asking.copy(askedAt = now.wall - 11 * MIN)))
+        assertEquals("On, 3 devices, until " + clockTime(now.wall + 37 * MIN), islandLine(quiet, now)); assertEquals("1 device wants to join", islandLine(on, now))
+        assertEquals("Off", islandLine(off, now))
         assertEquals("On, nobody", islandLine(on.copy(book = Book()), now)); assertEquals("Tap to start Shizuku", islandLine(on.copy(link = Link.NotRunning), now))
         assertNull(islandPayload(on.copy(link = Link.NotRunning), now).briefCards.single().pageHeightDp)
     }

@@ -22,9 +22,10 @@ import dev.doorman.R
 import dev.doorman.app
 import dev.doorman.now
 import dev.doorman.ui.DoormanTheme
+import dev.doorman.ui.waiting
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transformLatest
 
 /**
  * Doorman's card in the Essentials Island. Essentials connects to this while its Island runs, once the person has
@@ -36,12 +37,16 @@ class IslandService : ComposeIslandProviderService() {
     private val pageKey = IslandSurfaceKey.brief(CARD)
 
     /** Again for each host that connects, on a thread of its own. */
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun onAttached(host: IslandHostHandle, info: HostInfo) {
         scope.launch {
             publishing?.cancel()
             publishing = launch {
                 val icon = mapOf(ICON to icon())
-                app.keeper.state.map { islandPayload(it, now(this@IslandService)) }.distinctUntilChanged().collect { host.publish(it, icon) }
+                app.keeper.state.transformLatest { s ->
+                    // A question goes away by itself after a while, without anything having happened.
+                    do { emit(islandPayload(s, now(this@IslandService))); val asking = s.waiting(now(this@IslandService)).isNotEmpty(); if (asking) delay(30_000) } while (asking)
+                }.distinctUntilChanged().collect { host.publish(it, icon) }
             }
         }
     }

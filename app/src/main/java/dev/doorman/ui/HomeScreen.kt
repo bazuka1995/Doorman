@@ -33,6 +33,8 @@ data class Around(
     val shareReport: () -> Unit = {}, val copy: (String, String) -> Unit = { _, _ -> },
     val stayAwake: () -> Unit = {}, val notifications: () -> Unit = {},
     val awake: Boolean = true, val mayNotify: Boolean = true,
+    /** Whether the person hid the lasting notification, and Android's page to do that. */
+    val watchHidden: Boolean = false, val watchNotice: () -> Unit = {},
     val island: IslandLink = IslandLink.NotInstalled, val openIsland: () -> Unit = {},
 )
 

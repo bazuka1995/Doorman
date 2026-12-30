@@ -17,7 +17,7 @@ It needs [Shizuku](https://shizuku.rikka.app/), as Android keeps the hotspot's c
 - **For each device:** a name, block, pause (15 minutes, an hour or until you resume it), and time limits for each session and each day.
 - **A timer** that switches the hotspot off, with 15 minutes more if you need them.
 - **All the hotspot's settings:** name, password, security, hidden, band, channel, how many devices, switching off by itself, and a QR code to join.
-- **In the Essentials Island:** a card in the Brief with the hotspot's switch, the time left and who's connected.
+- **In the Essentials Island:** a card in the Brief with the hotspot's switch, the time left, who's connected and who wants to join.
 - **Your phone's colours:** Doorman takes them from your wallpaper, the door too. For its own green, turn off *Settings › Use the phone's colours*.
 - **Tasker** can switch it on and off, change who can join and set the timer (Settings › Tasker).
 
@@ -33,6 +33,8 @@ It needs [Shizuku](https://shizuku.rikka.app/), as Android keeps the hotspot's c
 ### In the Essentials Island
 
 If you use [Essentials](https://github.com/sameerasw/essentials) and its Island: open **Essentials › Island › Island apps**, turn on **Doorman** and tap **Allow**. Then expand the Island and tap the Doorman card in the Brief. On a locked phone it shows how many devices are connected, but no names, and switches nothing.
+
+The notification that stays while the hotspot is on then says nothing new. To hide it, tap *Settings › Hide the lasting notification* in Doorman and turn off *On watch* on the page that opens. Questions about who wants to join still come as notifications, as the card in the Brief makes no sound.
 
 ## Every time the phone restarts
 

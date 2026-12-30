@@ -27,10 +27,13 @@ fun SettingsScreen(state: DoorState, act: Act, around: Around, modifier: Modifie
         if (titled) Text("Settings", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
 
         Section("On watch") {
-            if (!around.mayNotify) TapRow("Allow notifications", "Without them, nobody is asked about when they want to join.", MaterialTheme.colorScheme.error, onClick = around.notifications)
+            if (!around.mayNotify) {
+                if (around.island == IslandLink.Connected) TapRow("Allow notifications", "They're off. Who wants to join is then only shown in Doorman and on its card in the Island, without a sound.", onClick = around.notifications)
+                else TapRow("Allow notifications", "Without them, nobody is asked about when they want to join.", MaterialTheme.colorScheme.error, onClick = around.notifications)
+            }
             if (!around.awake) TapRow("Let Doorman work while the phone sleeps", "Otherwise Android may stop it, and limits run over.", MaterialTheme.colorScheme.error, onClick = around.stayAwake)
             SwitchRow(
-                "Always on watch", "Doorman watches whenever it, its tile or Tasker switches the hotspot on. Turn this on if you also use Android's own switch. A quiet notification then always shows.",
+                "Always on watch", "Doorman watches whenever it, its tile or Tasker switches the hotspot on. Turn this on if you also use Android's own switch. A quiet notification then always shows, unless you hid it.",
                 state.prefs.alwaysOnWatch, { on -> act { alwaysOnWatch(on) } },
             )
         }
@@ -41,7 +44,14 @@ fun SettingsScreen(state: DoorState, act: Act, around: Around, modifier: Modifie
 
         Section("Essentials Island") {
             when (around.island) {
-                IslandLink.Connected -> TapRow("Doorman is in the Brief", "Expand the Island and tap the Doorman card to switch the hotspot and see who's connected.", onClick = around.openIsland)
+                IslandLink.Connected -> {
+                    TapRow("Doorman is in the Brief", "Expand the Island and tap the Doorman card to switch the hotspot and see who's connected.", onClick = around.openIsland)
+                    if (around.mayNotify) {
+                        HorizontalDivider(Modifier.padding(horizontal = 18.dp))
+                        if (around.watchHidden) TapRow("The lasting notification is hidden", "Tap to show it again: turn on \"On watch\" on Android's page.", onClick = around.watchNotice)
+                        else TapRow("Hide the lasting notification", "The Island shows the same. On Android's page that opens, turn off \"On watch\". You're still told when someone wants to join.", onClick = around.watchNotice)
+                    }
+                }
                 IslandLink.NotAllowed -> TapRow("Add Doorman to the Brief", "In Essentials, open Island, then Island apps, turn on Doorman and tap Allow.", onClick = around.openIsland)
                 IslandLink.NotInstalled -> TapRow("Get Essentials", "A free app whose Island can show the hotspot around the camera, from any screen.", onClick = around.openIsland)
             }

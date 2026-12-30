@@ -19,7 +19,7 @@ class Notices(private val context: Context, private val phoneColours: () -> Bool
     private val manager = context.getSystemService(NotificationManager::class.java)
 
     fun makeChannels() = manager.createNotificationChannels(listOf(
-        NotificationChannel("watch", context.getString(R.string.channel_watch), NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
+        NotificationChannel(WATCH, context.getString(R.string.channel_watch), NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) },
         NotificationChannel("ask", context.getString(R.string.channel_ask), NotificationManager.IMPORTANCE_HIGH),
         NotificationChannel("problem", context.getString(R.string.channel_problem), NotificationManager.IMPORTANCE_HIGH),
     ))
@@ -39,7 +39,7 @@ class Notices(private val context: Context, private val phoneColours: () -> Bool
 
     fun watchKey(s: DoorState): List<Any?> = listOf(s.power, s.busy, s.connected.size, s.book.allowedOnly, s.book.session?.ends, s.problem, s.link, s.prefs.phoneColours)
 
-    fun watch(s: DoorState): Notification = make("watch").apply {
+    fun watch(s: DoorState): Notification = make(WATCH).apply {
         setOngoing(true); setOnlyAlertOnce(true); setSilent(true)
         val n = s.connected.size
         if (!s.on) {
@@ -79,8 +79,8 @@ class Notices(private val context: Context, private val phoneColours: () -> Bool
             .build(), device.mac)
     }
 
-    /** Android can't call a device back in: it has to try again itself. */
-    fun allowed(mac: String, s: DoorState, guest: Boolean = false) = show(ASK_ID, make("watch").setContentTitle(if (guest) "Allowed for 1 hour" else "Allowed").setContentText(when {
+    /** Android can't call a device back in: it has to try again itself. Beside the questions, as the lasting notification's channel may be off. */
+    fun allowed(mac: String, s: DoorState, guest: Boolean = false) = show(ASK_ID, make("ask").setSilent(true).setContentTitle(if (guest) "Allowed for 1 hour" else "Allowed").setContentText(when {
         s.link != Link.Ready -> "Start Shizuku first. Until then it's still turned away"
         s.problem == Problem.ListsNotSaved -> "But Android didn't take the change. Open Doorman"
         s.on -> "Now connect again on that device"
@@ -108,6 +108,8 @@ class Notices(private val context: Context, private val phoneColours: () -> Bool
     companion object {
         const val SHIZUKU_ID = 4
         const val WATCH_ID = 1
+        /** The channel of the lasting notification. Android needs there to be one, but the person may hide it. */
+        const val WATCH = "watch"
         const val ASK_ID = 2
         const val PROBLEM_ID = 3
     }

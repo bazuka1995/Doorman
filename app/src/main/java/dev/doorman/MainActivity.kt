@@ -26,6 +26,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.sameerasw.island.sdk.IslandSchema
+import dev.doorman.island.IslandLink
 import dev.doorman.island.islandLink
 import dev.doorman.hotspot.openShizuku
 import dev.doorman.ui.Around
@@ -52,8 +53,8 @@ class MainActivity : ComponentActivity() {
                 val now by produceState(now(this), state) {
                     repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { value = now(this@MainActivity); delay(5_000) } }
                 }
-                // Asked when it first makes sense: with everyone let in, there's hardly anything to tell.
-                LaunchedEffect(state.on) { if (state.on && !around.mayNotify && savedInstanceState == null) mayNotify.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                // Asked when it first makes sense: with everyone let in, there's hardly anything to tell. With the Island it isn't asked at all, as questions are there too.
+                LaunchedEffect(state.on) { if (state.on && !around.mayNotify && around.island != IslandLink.Connected && savedInstanceState == null) mayNotify.launch(Manifest.permission.POST_NOTIFICATIONS) }
                 Frame(state, now, app.makers, { it(app.keeper) }, around, drafts)
             }
         }
@@ -94,6 +95,8 @@ class MainActivity : ComponentActivity() {
             notifications = { startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) },
             awake = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
             mayNotify = getSystemService(NotificationManager::class.java).areNotificationsEnabled(),
+            watchHidden = getSystemService(NotificationManager::class.java).getNotificationChannel(Notices.WATCH)?.importance == NotificationManager.IMPORTANCE_NONE,
+            watchNotice = { startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName).putExtra(Settings.EXTRA_CHANNEL_ID, Notices.WATCH)) },
             island = islandLink(this),
             openIsland = {
                 val essentials = IslandSchema.ALLOWED_HOSTS.firstNotNullOfOrNull { packageManager.getLaunchIntentForPackage(it) }

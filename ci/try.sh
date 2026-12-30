@@ -83,6 +83,15 @@ grep -q "no glass" <<< "$(adb logcat -d)" && fail "the glass"
 echo "== The phone's colours change while Doorman is open"
 adb shell "settings put secure theme_customization_overlay_packages '{\"android.theme.customization.system_palette\":\"B3265E\",\"android.theme.customization.accent_color\":\"B3265E\",\"android.theme.customization.color_source\":\"preset\",\"android.theme.customization.theme_style\":\"TONAL_SPOT\"}'"
 sleep 6; crashed; see "2 devices connected"; picture rose
+echo "== The lasting notification hidden, as the Island can do without it"
+adb shell am start -W -a android.settings.CHANNEL_NOTIFICATION_SETTINGS --es android.provider.extra.APP_PACKAGE $P --es android.provider.extra.CHANNEL_ID watch
+sleep 3; look; picture channel
+# Android's page differs per version, so not finding its switch isn't Doorman's fault. Being stopped by it is.
+B=$(grep -E 'checkable="true"' <<< "$UI" | head -1 | sed -nE 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/p')
+[ -n "$B" ] && { set -- $B; adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 2; }
+adb shell am start -W -n $P/.MainActivity; see "2 devices connected"
+adb shell dumpsys notification --noredact | grep -q "Hotspot on, 2 devices" && echo "Note: the notification still shows" || echo "So it is: the notification is hidden"
+says "isForeground=true" "dumpsys activity services $P" "still on watch"
 echo "== The app goes away and comes back"
 adb shell input keyevent HOME; sleep 3
 adb shell pidof $P >/dev/null || fail "the app, still running"
