@@ -216,7 +216,7 @@ private fun ShizukuCard(link: Link, urgent: Boolean, around: Around) = Panel(Mod
         val (title, text, button) = when (link) {
             Link.NotInstalled -> Triple("Doorman needs Shizuku", "Android keeps the hotspot's controls to itself. Shizuku lets Doorman use them, without root.", "Get Shizuku")
             Link.NotRunning -> Triple("Start Shizuku", "It has to be started again after each restart of the phone. Doorman carries on by itself once it runs.", "Open Shizuku")
-            else -> Triple("Let Doorman use Shizuku", "Doorman only uses it for the hotspot.", "Allow")
+            else -> Triple("Let Doorman use Shizuku", "Doorman only uses it for the hotspot. If no question comes, open Shizuku's list of authorised apps and switch Doorman on there.", "Allow")
         }
         Lines(title, null); Text(if (urgent) Problem.CantControl.text else text, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
         Button({ when (link) { Link.NotInstalled -> around.getShizuku(); Link.NotRunning -> around.openShizuku(); else -> around.askShizuku() } }, Modifier.padding(top = 12.dp)) { Text(button) }

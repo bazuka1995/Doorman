@@ -3,7 +3,9 @@ package dev.doorman.hotspot
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import dev.doorman.Link
 import dev.doorman.Log
 import dev.doorman.brief
@@ -26,20 +28,23 @@ interface LinkSource {
 
 class ShizukuLink(private val context: Context) : LinkSource {
     private var onLink: (Link) -> Unit = {}
+    /** Shizuku gets in touch by itself, a moment after the app started. Before that, not having heard of it means nothing. */
+    @Volatile private var waited = false
 
     override fun start(onLink: (Link) -> Unit) {
         this.onLink = onLink
-        Shizuku.addBinderReceivedListenerSticky { look() }
-        Shizuku.addBinderDeadListener { look() }
+        Shizuku.addBinderReceivedListenerSticky { waited = true; look() }
+        Shizuku.addBinderDeadListener { waited = true; look() }
         Shizuku.addRequestPermissionResultListener { _, _ -> look() }
         look()
+        Handler(Looper.getMainLooper()).postDelayed({ if (!waited) { waited = true; look() } }, 2_000)
     }
 
     override fun look() = onLink(now())
 
     private fun now(): Link = runCatching {
         when {
-            !Shizuku.pingBinder() -> if (installed()) Link.NotRunning else Link.NotInstalled
+            !Shizuku.pingBinder() -> if (!installed()) Link.NotInstalled else if (waited) Link.NotRunning else Link.Checking
             Shizuku.isPreV11() -> Link.NotRunning
             Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED -> Link.NotAllowed
             else -> Link.Ready

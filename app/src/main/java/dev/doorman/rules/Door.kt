@@ -84,6 +84,8 @@ data class Book(
     val tick: Tick? = null,
     val day: String = "",
     val session: Session? = null,
+    /** *Allowed only* was chosen before Doorman knew who was connected: they still have to be let in. */
+    val allowWhoIsHere: Boolean = false,
 ) {
     fun with(device: Device) = copy(devices = devices + (device.mac to device))
 

@@ -87,11 +87,12 @@ class Notices(private val context: Context) {
 
     fun stopAsking(mac: String) = manager.cancel(mac, ASK_ID)
 
-    fun tell(problem: Problem?) {
+    /** [quiet]: the person has just seen it in the app. */
+    fun tell(problem: Problem?, quiet: Boolean = false) {
         // What the person just did in the app or the tile is answered there; these are what they can't know.
         if (problem == null) return manager.cancel(PROBLEM_ID)
         show(PROBLEM_ID, make("problem").setContentTitle(problem.title).setContentText(problem.text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(problem.text)).setAutoCancel(true)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(problem.text)).setAutoCancel(true).setSilent(quiet)
             .apply { if (problem == Problem.NeedsRestart) addAction(0, "Restart hotspot", action(ActionReceiver.RESTART)) }
             .build())
     }

@@ -48,6 +48,13 @@ fun Frame(state: DoorState, now: Now, makers: Makers, act: Act, around: Around, 
     val detail = @Composable { alone: Boolean ->
         device?.let { d -> places.SaveableStateProvider("device ${d.mac}") { DeviceScreen(d, shown, now, makers, act, { open = null }, alerts = { if (alone) Alerts(shown, act, around) }) } } ?: Unit
     }
+    // Folding moves the same screens to the other layout, with an open question and what was typed.
+    val homeNow by rememberUpdatedState(home)
+    val otherNow by rememberUpdatedState(other)
+    val detailNow by rememberUpdatedState(detail)
+    val theHome = remember { movableContentOf { places.SaveableStateProvider("home") { homeNow(Modifier) } } }
+    val theOthers = remember { Tab.entries.associateWith { t -> movableContentOf<Boolean> { alone -> places.SaveableStateProvider(t.name) { otherNow(t, alone) } } } }
+    val theDetail = remember { movableContentOf<Boolean> { alone -> detailNow(alone) } }
     val bar = remember { SnackbarHostState() }
     LaunchedEffect(state.said) { state.said?.let { if (now.elapsed - it.at < 15_000) bar.showSnackbar(it.text) } }
     // Its card may be out of sight, above what was just tapped.
@@ -61,22 +68,21 @@ fun Frame(state: DoorState, now: Now, makers: Makers, act: Act, around: Around, 
                 val left = hinge?.let { with(density) { it.bounds.left.toDp() } } ?: (maxWidth / 2)
                 val gap = hinge?.let { with(density) { it.bounds.width.toDp() } } ?: 0.dp
                 Row(Modifier.fillMaxSize()) {
-                    Box(Modifier.width(left).fillMaxHeight()) { places.SaveableStateProvider("home") { home(Modifier) } }
+                    Box(Modifier.width(left).fillMaxHeight()) { theHome() }
                     Spacer(Modifier.width(gap))
                     Surface(Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp, bottom = 8.dp, end = 8.dp), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                        if (device != null) detail(false) else Column {
+                        if (device != null) theDetail(false) else Column {
                             val right = if (tab == Tab.Door) Tab.Hotspot else tab
                             PrimaryTabRow(right.ordinal - 1, containerColor = androidx.compose.ui.graphics.Color.Transparent) {
                                 listOf(Tab.Hotspot, Tab.Settings).forEach { t -> Tab(t == right, { tab = t }, text = { Text(t.label) }) }
                             }
-                            places.SaveableStateProvider(right.name) { other(right, false) }
+                            theOthers.getValue(right)(false)
                         }
                     }
                 }
             } else Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
-                    if (device != null) detail(true)
-                    else places.SaveableStateProvider(tab.name) { if (tab == Tab.Door) home(Modifier) else other(tab, true) }
+                    if (device != null) theDetail(true) else if (tab == Tab.Door) theHome() else theOthers.getValue(tab)(true)
                 }
                 NavigationBar(containerColor = MaterialTheme.colorScheme.background, windowInsets = WindowInsets(0)) {
                     Tab.entries.forEach { t -> NavigationBarItem(t == tab, { tab = t; open = null }, { Icon(t.icon, null) }, label = { Text(t.label) }) }

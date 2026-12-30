@@ -348,4 +348,102 @@ class KeeperTest {
         k.onLink(Link.Ready); k.toggle(); settled(); h.switch(true); wait(1000)
         assertEquals(0, h.starts); assertEquals(1, h.stops)
     }
+
+    // Doorman ended while the hotspot was on, and is started again.
+
+    private val can = HotspotEvent.Can(Abilities(canRefuse = true, maxDevices = 10))
+
+    private suspend fun TestScope.opened(h: Hotspot, test: suspend Keeper.() -> Unit) {
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
+        try { Keeper(h, Store(dir.root), { now() }, scope, out).test() } finally { scope.cancel() }
+    }
+
+    /** What Android says right after connecting, in its order. */
+    private fun TestScope.hears(h: FakeHotspot, power: Power = Power.On) {
+        h.send(HotspotEvent.PowerIs(power)); h.send(HotspotEvent.Present(h.here)); h.send(can); settled()
+    }
+
+    @Test fun `the timer's alarm in a new process switches off`() = runTest {
+        val h = FakeHotspot()
+        opened(h) { onLink(Link.Ready); settled(); hears(h, Power.Off); timer(30); turnOn(); settled(); h.join(setOf(A)); settled() }
+        wait(30 * MIN + 500)
+        opened(h) { onLink(Link.Ready); settled(); hears(h); wake(); wait(MIN); assertEquals(1, h.stops); assertFalse(state.value.on) }
+    }
+
+    @Test fun `the time Doorman was away isn't used up in a new session`() = runTest {
+        val h = FakeHotspot()
+        opened(h) { onLink(Link.Ready); settled(); hears(h, Power.Off); timer(30); turnOn(); settled(); h.join(setOf(A)); limits(A, 60, null); settled() }
+        wait(300 * MIN)
+        opened(h) { onLink(Link.Ready); settled(); hears(h); wait(1000); assertNull(state.value.book.devices[A]!!.refusal(now())); assertEquals(setOf(A), h.here) }
+    }
+
+    @Test fun `allowed only from a closed app keeps those who are in`() {
+        for (later in listOf(false, true)) runTest {
+            dir.root.listFiles()!!.forEach { it.deleteRecursively() }
+            val h = FakeHotspot(); h.here = setOf(A)
+            if (later) opened(h) { onLink(Link.NotRunning); settled(); allowedOnly(true); wait(MIN) }
+            opened(h) { onLink(Link.Ready); if (!later) allowedOnly(true); settled(); hears(h); assertEquals(setOf(A), h.here); assertTrue(h.saved.allowedOnly); assertEquals(setOf(A), h.saved.allowed) }
+        }
+    }
+
+    @Test fun `but not those of a later session`() = runTest {
+        val h = FakeHotspot()
+        opened(h) { onLink(Link.Ready); allowedOnly(true); settled(); hears(h, Power.Off); turnOn(); settled(); h.join(setOf(A)); settled(); assertEquals(emptySet<String>(), h.saved.allowed) }
+    }
+
+    @Test fun `a timer from a closed app counts from now, or from the next time it's on`() {
+        for (power in listOf(Power.On, Power.Off)) runTest {
+            dir.root.listFiles()!!.forEach { it.deleteRecursively() }
+            val h = FakeHotspot()
+            opened(h) { onLink(Link.Ready); settled(); hears(h, Power.Off); turnOn(); settled() }
+            wait(5 * MIN)
+            opened(h) {
+                onLink(Link.Ready); timer(60); settled(); hears(h, power); wait(30_000); turnOn(); settled()
+                assertEquals(if (power == Power.On) 60 * MIN - 30_000 else 60 * MIN, state.value.book.session!!.ends!! - now().elapsed)
+            }
+        }
+    }
+
+    @Test fun `restart from a notification waits to hear whether it's on`() = runTest {
+        val h = FakeHotspot()
+        opened(h) { onLink(Link.Ready); restart(); settled(); hears(h); wait(5000); assertEquals(1, h.stops); assertEquals(1, h.starts) }
+    }
+
+    @Test fun `always on watch comes back when opened`() = runTest {
+        Store(dir.root).save(dev.doorman.data.Saved(prefs = dev.doorman.data.Prefs(alwaysOnWatch = true, imported = true)))
+        opened(FakeHotspot()) { onLink(Link.NotRunning); wake(); settled(); assertTrue(out.watching) }
+    }
+
+    @Test fun `not knowing what the phone can do stays on screen until it's known`() = runTest {
+        val h = FakeHotspot()
+        opened(h) {
+            onLink(Link.Ready); settled(); h.send(HotspotEvent.PowerIs(Power.Off)); wait(9000); assertEquals(Problem.Unfamiliar, state.value.problem)
+            turnOn(); settled(); assertTrue(state.value.on); assertEquals(Problem.Unfamiliar, state.value.problem)
+            h.send(can); settled(); assertNull(state.value.problem)
+        }
+    }
+
+    @Test fun `not being able to switch off is what's said`() = door { k, h ->
+        k.turnOn(); settled(); h.join(setOf(A)); settled(); h.now = h.now.copy(password = "changed elsewhere"); k.block(A); wait(7000)
+        assertEquals(Problem.NeedsRestart, k.state.value.problem)
+        h.slowStop = true; k.restart(); wait(13_000); assertEquals(Problem.CantStop, k.state.value.problem)
+        k.dismissProblem(); wait(60_000); h.switch(false); wait(2000)
+        assertFalse("dismissed, so it stays off", k.state.value.on)
+    }
+
+    @Test fun `a new try after a failed start isn't called failed too early`() = door { k, h ->
+        h.result = StartResult.Failed; h.send(HotspotEvent.PowerIs(Power.Failed)); settled()
+        val late = object : Hotspot by h { override suspend fun start() = StartResult.Started }
+        opened(late) {
+            onLink(Link.Ready); settled(); h.send(HotspotEvent.PowerIs(Power.Failed)); h.send(can); settled()
+            turnOn(); wait(300); assertNull(state.value.problem); assertTrue(state.value.busy)
+            h.send(HotspotEvent.PowerIs(Power.On)); settled(); assertNull(state.value.problem); assertTrue(state.value.on)
+        }
+    }
+
+    @Test fun `a save goes on being tried`() = door { k, _ ->
+        val blocker = java.io.File(dir.root, "doorman.new.json").apply { delete(); mkdir() }
+        k.block(A); wait(200_000); blocker.delete(); wait(61_000)
+        assertEquals(Standing.Blocked, Store(dir.root).load().book.devices[A]!!.standing)
+    }
 }

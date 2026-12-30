@@ -6,7 +6,7 @@ Decides who gets into your Pixel's Wi-Fi hotspot, the way Samsung phones can: se
 
 It needs [Shizuku](https://shizuku.rikka.app/), as Android keeps the hotspot's controls away from ordinary apps. No root. Android 13 or later; made for a Pixel 10 Pro Fold.
 
-> **This is a first test version.** Its logic is tested, but it hasn't been tried on many phones. *Settings › Share report* says what happened if something doesn't work.
+> **This is a first test version.** Its logic is tested, but it hasn't been tried on a real phone yet. *Settings › Share report* says what happened if something doesn't work.
 
 ## What it does
 
@@ -21,13 +21,14 @@ It needs [Shizuku](https://shizuku.rikka.app/), as Android keeps the hotspot's c
 
 1. Install [Shizuku](https://shizuku.rikka.app/) and start it (Wireless debugging, as its own steps say).
 2. On the phone, open the [latest release](https://github.com/bazuka1995/Doorman/releases/latest), download **Doorman.apk** and open it.
-3. Open Doorman, tap **Allow** and choose *Allow all the time*.
+3. Open Doorman, tap **Allow** and choose *Allow all the time*. If Shizuku doesn't ask, open its list of authorised apps and switch Doorman on there.
 4. In Doorman's Settings, tap anything that's red: notifications, and letting it work while the phone sleeps.
 
 After each restart of the phone, Shizuku has to be started again. Until then Doorman can't change anything; devices you blocked stay blocked, as Android itself remembers those.
 
 ## Good to know
 
+- **Switch the hotspot on with Doorman**: the door, its tile or Tasker. If you also use Android's own switch, turn on *Settings › Always on watch*, or the timer, limits and questions may not work.
 - **Time limits and blocks only really hold with *Allowed only*.** Phones and laptops can make up a new address for themselves. With *Everyone*, such a device looks new and gets in again.
 - **An unknown device has no name yet**: it only gives one once it's in. The notification shows the end of its address, which the device's own Wi-Fi settings show too.
 - **After you allow a device it has to connect again itself.** A hotspot can't call it back.

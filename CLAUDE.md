@@ -27,7 +27,7 @@ The person can share a report (Settings), which has the last 300 log lines and t
 - `Keeper.kt`: everything that happens passes here, one after the other on one thread (`turn`). `settle` makes Android's lists, the alarm and the file follow the book.
 - `hotspot/Hotspot.kt`: what the keeper needs of a hotspot. `SystemHotspot.kt`: the real one. `ShizukuLink.kt`: whether Shizuku is ready.
 - `App.kt`, `WatchService.kt`, `Notices.kt`, `Receivers.kt`, `DoorTile.kt`: the outside. `Report.kt`, `Log.kt`: finding out what happened.
-- `ui/`: `Frame.kt` puts the screens together (from 600 dp the door stays left, split on the fold), `Door.kt` draws the door.
+- `ui/`: `Frame.kt` puts the screens together (from 600 dp the door stays left, split on the fold; the same screens move between both layouts, or folding closed an open question), `Door.kt` draws the door.
 - `src/debug` and `src/release` each have a `Parts.kt`: only the debug build has the pretend hotspot.
 
 ## Why it's like this
@@ -40,7 +40,9 @@ The person can share a report (Settings), which has the last 300 log lines and t
 - **Switching to *Allowed only* allows whoever is connected in the same write**, or they'd be dropped.
 - **Events keep coming when Shizuku stops**, as the callback is ours, but nothing can be changed. The broadcast is for a process that started without Shizuku; it isn't sent again to late listeners, so power can stay `Unknown`.
 - **A session survives 2 minutes off** (`RESTART_GRACE`): the hotspot restarts by itself, for a country code for instance. A timer that ran out starts anew at the next On, or the door would shut again at once.
-- **`resumed`**: until the first list of who's connected, nothing is counted, as devices may have left while the app was away. A session from before that, with a timer long past, is dropped rather than ending a hotspot that was just switched on.
+- **`resumed`**: until the first list of who's connected, nothing is counted, as devices may have left while the app was away. A session from before that, with a timer long past, is dropped rather than ending a hotspot that was just switched on. If the timer ran out under 2 minutes ago, it's the alarm that started Doorman, and the hotspot is switched off.
+  One gap is left: with Shizuku stopped, Doorman ended by Android, and Shizuku back over 2 minutes after the timer's end, the timer starts anew.
+  *Allowed only* chosen in that time (Tasker) lets in whoever turns out to be connected (`allowWhoIsHere`).
 - **Times go by the clock that runs while the phone sleeps**, with the boot count, so changing the time of day gives nobody more. Days and pauses go by the time of day.
 - **Nothing may fail in silence**: exceptions in a turn become a `Problem`, `halt` never throws (a timer once retried without end in a test), and each part of `settle` goes on if another fails.
 - **`Throwable.brief`** leaves out the words of errors that could hold an address. Never log a name, a password or more than the end of an address.

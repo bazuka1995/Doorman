@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         app.visible = false
         // Still true, and from now on the screen doesn't say it.
-        app.tell(app.keeper.state.value.problem.takeIf { it == Problem.NeedsRestart || it == Problem.CantControl || it == Problem.NotOnWatch })
+        app.notices.tell(app.keeper.state.value.problem.takeIf { it == Problem.NeedsRestart || it == Problem.CantControl || it == Problem.NotOnWatch }, quiet = true)
         super.onStop()
     }
 
