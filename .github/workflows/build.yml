@@ -1,0 +1,79 @@
+name: Build
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', 'ci/**', 'gradle/**', '*.kts', 'gradle.properties', '.github/workflows/**']
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: true }
+env:
+  # The key that signs the releases. An APK signed with any other wouldn't install over the phone's copy, so it's never published.
+  KEY_SHA256: 48c5fa372aff42e970ac231c3d0f0fa090f12dbbbeb0b0ccc121a82796232e1c
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs: { signed: "${{ steps.key.outputs.signed }}" }
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 } # The version number is the number of commits.
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Get the signing key
+        id: key
+        if: github.ref == 'refs/heads/main'
+        env: { KEYSTORE: "${{ secrets.DOORMAN_KEYSTORE }}" }
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::warning::No DOORMAN_KEYSTORE secret yet, so this is only tested, not published. See CLAUDE.md."; exit 0
+          fi
+          printf %s "$KEYSTORE" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/doorman.p12" || { echo "::error::DOORMAN_KEYSTORE isn't complete. Copy it again."; exit 1; }
+          echo "DOORMAN_KEYSTORE_FILE=$RUNNER_TEMP/doorman.p12" >> "$GITHUB_ENV"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - run: ./gradlew testDebugUnitTest assembleDebug assembleRelease --stacktrace
+      - name: Check the signature
+        if: steps.key.outputs.signed == 'true'
+        run: |
+          GOT=$("$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | sed -n 's/.*SHA-256 digest: //p' | head -1)
+          [ "$GOT" = "$KEY_SHA256" ] || { echo "::error::Signed with $GOT, but releases use $KEY_SHA256. DOORMAN_KEYSTORE is a different key."; exit 1; }
+      - run: mkdir out && cp app/build/outputs/apk/release/app-release.apk out/Doorman.apk && cp app/build/outputs/apk/debug/app-debug.apk out/debug.apk
+      - uses: actions/upload-artifact@v7
+        with: { name: build, path: out }
+  try-it:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: build, path: out }
+      - name: Allow the emulator to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash ci/try.sh
+  release:
+    needs: [build, try-it]
+    if: needs.build.outputs.signed == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/download-artifact@v8
+        with: { name: build, path: out }
+      - name: Publish
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          V="v0.1.$(git rev-list --count HEAD)" # The same as in app/build.gradle.kts.
+          gh release view "$V" >/dev/null 2>&1 && { echo "$V is already published."; exit 0; }
+          gh release create "$V" out/Doorman.apk --target "$GITHUB_SHA" --title "Doorman ${V#v}" --notes "Download Doorman.apk on your phone and open it to install or update."

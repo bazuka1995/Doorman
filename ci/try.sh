@@ -1,0 +1,69 @@
+#!/bin/bash
+# Opens the release build on an emulator, then uses the debug build with a pretend hotspot: an emulator has neither Shizuku nor a hotspot.
+P=dev.doorman
+fail() {
+  echo "Missing: $1"
+  echo "On screen:"; grep -oE '(text|content-desc)="[^"]+"' <<< "$UI" | sort | uniq -c | head -60
+  echo "In front:"; adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp"
+  adb logcat -d | grep -iE "doorman|AndroidRuntime|ForegroundService" | tail -60
+  exit 1
+}
+look() { adb shell rm -f /sdcard/ui.xml; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; UI=$(adb shell cat /sdcard/ui.xml 2>/dev/null | tr '>' '\n'); }
+crashed() { adb logcat -d -s AndroidRuntime | grep -A 25 "Process: $P" && { echo "The app crashed"; exit 1; }; }
+# Waits for a text; $2 is how many looks at most.
+see() { for _ in $(seq 1 "${2:-15}"); do look; grep -qF "$1" <<< "$UI" && { echo "Seen: $1"; return; }; crashed; sleep 2; done; fail "$1"; }
+# Taps what has exactly this text or description, scrolling down for it if need be.
+tap() {
+  for _ in 1 2 3 4 5 6; do
+    look
+    B=$(grep -E "(text|content-desc)=\"$1\"" <<< "$UI" | head -1 | sed -nE 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/p')
+    [ -n "$B" ] && { set -- $B "$1"; adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); echo "Tapped: $5"; sleep 1; return; }
+    adb shell input swipe 500 1500 500 900 300; sleep 1
+  done
+  fail "$1 to tap"
+}
+top() { for _ in 1 2 3; do adb shell input swipe 500 900 500 1900 150; done; sleep 1; }
+# Text in what a command says, now or within half a minute.
+says() { for _ in $(seq 1 15); do grep -qE "$1" <<< "$(adb shell "$2")" && { echo "So it is: $3"; return; }; sleep 2; done; fail "$3"; }
+
+adb shell settings put global hide_error_dialogs 1
+adb shell input keyevent WAKEUP; adb shell wm dismiss-keyguard
+adb logcat -c
+
+echo "== The release"
+adb install -r out/Doorman.apk || exit 1
+adb shell am start -W -n $P/.MainActivity
+see "Doorman needs Shizuku" 25
+crashed; adb uninstall $P
+
+echo "== With a pretend hotspot"
+adb install -r out/debug.apk || exit 1
+adb shell setprop debug.doorman.pretend 1
+adb shell pm grant $P android.permission.POST_NOTIFICATIONS
+adb shell am start -W -n $P/.MainActivity
+see "Hotspot is off" 25
+tap "Hotspot"
+see "3 devices connected"
+says "isForeground=true.*types=0x0*10|isForeground=true" "dumpsys activity services $P" "on watch"
+says "Hotspot on, 3 devices" "dumpsys notification --noredact" "the notification counts them"
+tap "Allowed only"
+see "A device you haven"
+tap "Galaxy-S25"
+see "Time limits"
+tap "Block"
+see "Unblock"
+adb shell input keyevent BACK
+top
+see "2 devices connected"
+says "Hotspot on, 2 devices" "dumpsys notification --noredact" "and the notification too"
+echo "== The app goes away and comes back"
+adb shell input keyevent HOME; sleep 3
+adb shell pidof $P >/dev/null || fail "the app, still running"
+adb shell am start -W -n $P/.MainActivity
+see "2 devices connected"
+tap "Hotspot"
+see "Hotspot is off"
+says "." "dumpsys activity services $P | grep -c isForeground=true | grep -x 0" "off watch again"
+crashed
+adb shell pidof $P >/dev/null || fail "the app, still running at the end"
+echo "All good"

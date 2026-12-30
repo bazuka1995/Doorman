@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -19,6 +20,7 @@ import dev.doorman.Link
 @Composable
 fun SettingsScreen(state: DoorState, act: Act, around: Around, modifier: Modifier = Modifier, titled: Boolean = true) {
     var handing by rememberSaveable { mutableStateOf(false) }
+    var reading by rememberSaveable { mutableStateOf(false) }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 32.dp)) {
         if (titled) Text("Settings", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
 
@@ -58,7 +60,14 @@ fun SettingsScreen(state: DoorState, act: Act, around: Around, modifier: Modifie
         Section("Before you remove Doorman") {
             TapRow("Hand back to Android", "Forgets every device and lets everyone in. Otherwise blocked devices stay blocked, and Allowed only stays on, with nothing to show why.", MaterialTheme.colorScheme.error) { handing = true }
         }
-        Text("Doorman ${BuildConfig.VERSION_NAME}", Modifier.padding(top = 24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton({ reading = true }, Modifier.padding(top = 16.dp)) { Text("Licences") }
+        Text("Doorman ${BuildConfig.VERSION_NAME}", Modifier.padding(top = 4.dp, start = 12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (handing) Confirm("Hand back to Android?", "All names, limits and blocked or allowed devices are forgotten, and anyone with the password can join.", "Hand back", { handing = false }) { act { handBack() } }
+    if (reading) {
+        val context = LocalContext.current
+        val text = remember { runCatching { context.assets.open("licences.txt").bufferedReader().readText() }.getOrDefault("") }
+        AlertDialog({ reading = false }, { TextButton({ reading = false }) { Text("Done") } }, title = { Text("Licences") },
+            text = { Text(text, Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall) })
+    }
 }

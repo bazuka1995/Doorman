@@ -1,0 +1,49 @@
+# Doorman
+
+Decides who gets into your Pixel's Wi-Fi hotspot, the way Samsung phones can: see who's connected, block or pause a device, let in only the ones you've allowed, and set time limits.
+
+<img src="docs/pictures/on.png" width="260" alt="The hotspot is on: an open door with 3 devices in"> <img src="docs/pictures/device.png" width="180" alt="One device, with pause and time limits">
+
+It needs [Shizuku](https://shizuku.rikka.app/), as Android keeps the hotspot's controls away from ordinary apps. No root. Android 13 or later; made for a Pixel 10 Pro Fold.
+
+> **This is a first test version.** Its logic is tested, but it hasn't been tried on many phones. *Settings › Share report* says what happened if something doesn't work.
+
+## What it does
+
+- **The door** is the switch: tap it to turn the hotspot on or off. There's also a quick settings tile.
+- **Everyone or Allowed only.** With *Allowed only*, a device you haven't allowed is turned away and you get a notification with *Allow* and *Block*. Everyone who's connected when you switch it on stays.
+- **For each device:** a name, block, pause (15 minutes, an hour or until you resume it), and time limits for each session and each day.
+- **A timer** that switches the hotspot off, with 15 minutes more if you need them.
+- **All the hotspot's settings:** name, password, security, hidden, band, channel, how many devices, switching off by itself, and a QR code to join.
+- **Tasker** can switch it on and off, change who can join and set the timer (Settings › Tasker).
+
+## Install
+
+1. Install [Shizuku](https://shizuku.rikka.app/) and start it (Wireless debugging, as its own steps say).
+2. On the phone, open the [latest release](https://github.com/bazuka1995/Doorman/releases/latest), download **Doorman.apk** and open it.
+3. Open Doorman, tap **Allow** and choose *Allow all the time*.
+4. In Doorman's Settings, tap anything that's red: notifications, and letting it work while the phone sleeps.
+
+After each restart of the phone, Shizuku has to be started again. Until then Doorman can't change anything; devices you blocked stay blocked, as Android itself remembers those.
+
+## Good to know
+
+- **Time limits and blocks only really hold with *Allowed only*.** Phones and laptops can make up a new address for themselves. With *Everyone*, such a device looks new and gets in again.
+- **An unknown device has no name yet**: it only gives one once it's in. The notification shows the end of its address, which the device's own Wi-Fi settings show too.
+- **After you allow a device it has to connect again itself.** A hotspot can't call it back.
+- **A blocked device isn't reported when it tries again.** Android refuses it silently.
+- Changing the name, password, security or band restarts the hotspot, so everyone is disconnected for a moment. After a new name, most devices also come with a new address and have to be allowed again.
+
+## Before you remove it
+
+Tap **Settings › Hand back to Android** first. Android keeps the lists of blocked and allowed devices, also without Doorman, and has no screen of its own that shows them.
+
+## From some time in 2027
+
+Android will refuse apps, and updates, that come from outside the Play Store and aren't registered with Google. When it does, **don't uninstall Doorman**: switch on the "advanced flow" for installing apps in the phone's developer options instead. It takes a restart and a day's wait, once.
+
+## Privacy
+
+Doorman has no internet permission. The devices, limits and settings stay on the phone and aren't backed up. The report has no names, no password and only the ends of addresses, and goes nowhere unless you share it.
+
+[MIT licence](LICENSE). Made with [these works by others](NOTICE.md).
