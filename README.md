@@ -34,7 +34,7 @@ It needs [Shizuku](https://shizuku.rikka.app/), as Android keeps the hotspot's c
 
 If you use [Essentials](https://github.com/sameerasw/essentials) and its Island: open **Essentials › Island › Island apps**, turn on **Doorman** and tap **Allow**. Then expand the Island and tap the Doorman card in the Brief. On a locked phone it shows how many devices are connected, but no names, and switches nothing.
 
-The notification that stays while the hotspot is on then says nothing new. To hide it, tap *Settings › Hide the lasting notification* in Doorman and turn off *On watch* on the page that opens. Questions about who wants to join still come as notifications, as the card in the Brief makes no sound.
+The notification that stays while the hotspot is on then says nothing new. To hide it, tap *Settings › Hide the lasting notification* in Doorman and turn off the switch at the top of the page that opens. Questions about who wants to join still come as notifications, as the card in the Brief makes no sound.
 
 ## Every time the phone restarts
 
