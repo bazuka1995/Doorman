@@ -1,0 +1,19 @@
+# Signing keys: this repository is public
+*.keystore
+*.jks
+*.p12
+*.pem
+*.b64
+
+# This computer's paths and tool settings
+local.properties
+.claude/settings.local.json
+
+# Build output and leftovers
+.gradle/
+.kotlin/
+.idea/
+*.iml
+build/
+.DS_Store
+Thumbs.db
