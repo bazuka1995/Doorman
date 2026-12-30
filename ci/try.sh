@@ -8,7 +8,14 @@ fail() {
   adb logcat -d | grep -iE "doorman|AndroidRuntime|ForegroundService" | tail -60
   exit 1
 }
-look() { adb shell rm -f /sdcard/ui.xml; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; UI=$(adb shell cat /sdcard/ui.xml 2>/dev/null | tr '>' '\n'); }
+dump() { adb shell rm -f /sdcard/ui.xml; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; UI=$(adb shell cat /sdcard/ui.xml 2>/dev/null | tr '>' '\n'); }
+# The emulator's own home screen sometimes stops for a while as it starts, and a message about that lies over everything. One about Doorman stays, so that it fails.
+look() {
+  dump
+  grep -q "t responding" <<< "$UI" && ! grep -q "Doorman isn.*t responding" <<< "$UI" && {
+    W=$(where Wait head); [ -n "$W" ] && { set -- $W; echo "Another app's message closed"; adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 2; dump; }
+  }
+}
 crashed() { adb logcat -d -s AndroidRuntime | grep -A 25 "Process: $P" && { echo "The app crashed"; exit 1; }; }
 # Waits for a text; $2 is how many looks at most.
 see() { for _ in $(seq 1 "${2:-15}"); do look; grep -qF "$1" <<< "$UI" && { echo "Seen: $1"; return; }; crashed; sleep 2; done; fail "$1"; }
