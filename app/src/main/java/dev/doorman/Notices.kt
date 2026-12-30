@@ -45,7 +45,7 @@ class Notices(private val context: Context) {
         }
         setContentTitle(when (n) { 0 -> "Hotspot on, nobody connected"; 1 -> "Hotspot on, 1 device"; else -> "Hotspot on, $n devices" })
         setContentText(when {
-            s.link != Link.Ready -> "Shizuku has stopped: limits are paused"
+            s.link != Link.Ready -> "Shizuku has stopped: limits do nothing"
             s.problem == Problem.NeedsRestart -> "Needs a restart to refuse a device"
             s.book.allowedOnly -> "Allowed devices only"
             else -> "Everyone can join"
@@ -110,7 +110,7 @@ val Problem.title get() = when (this) {
 
 val Problem.text get() = when (this) {
     Problem.NeedsRestart -> "The hotspot's settings were changed, so it won't refuse anyone until it restarts. That disconnects everybody for a moment."
-    Problem.CantControl -> "Shizuku has stopped. Blocked devices stay blocked, but limits and the timer are paused until you start Shizuku again."
+    Problem.CantControl -> "Shizuku has stopped. Blocked devices stay blocked, but limits and the timer do nothing until you start Shizuku again."
     Problem.Unfamiliar -> "Something in Android is different from what Doorman expects. Share the report in Settings, so it can be fixed."
     Problem.CantStart -> "Try once more. If Wi-Fi or Bluetooth is busy, or the band isn't allowed where you are, choose 2.4 GHz."
     Problem.StartRefused -> "Open Shizuku and check that Doorman is still allowed."

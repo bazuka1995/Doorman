@@ -51,17 +51,17 @@ fun Setup.wrong(): String? = when {
 }
 
 @Composable
-fun HotspotScreen(state: DoorState, act: Act, onShare: () -> Unit, modifier: Modifier = Modifier, showPassword: Boolean = false) {
+fun HotspotScreen(state: DoorState, act: Act, onShare: () -> Unit, modifier: Modifier = Modifier, titled: Boolean = true) {
     val saved = state.setup
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 32.dp)) {
-        Text("Hotspot", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+        if (titled) Text("Hotspot", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
         if (saved == null) {
             Text("Your hotspot's settings show here once Shizuku is ready.", Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@Column
         }
         // What was typed stays, unless the settings themselves changed.
         var s by remember(saved) { mutableStateOf(saved) }
-        var show by rememberSaveable { mutableStateOf(showPassword) }
+        var show by rememberSaveable { mutableStateOf(false) }
         var sure by rememberSaveable { mutableStateOf(false) }
         val can = state.abilities
 

@@ -37,8 +37,8 @@ fun Frame(state: DoorState, now: Now, makers: Makers, act: Act, around: Around, 
     BackHandler(open != null || tab != Tab.Door) { if (open != null) open = null else tab = Tab.Door }
 
     val home = @Composable { m: Modifier -> HomeScreen(shown, now, makers, act, around, { open = it }, { sharing = true }, m) }
-    val other = @Composable { t: Tab, m: Modifier ->
-        if (t == Tab.Settings) SettingsScreen(shown, act, around, m) else HotspotScreen(shown, act, { sharing = true }, m)
+    val other = @Composable { t: Tab, titled: Boolean ->
+        if (t == Tab.Settings) SettingsScreen(shown, act, around, titled = titled) else HotspotScreen(shown, act, { sharing = true }, titled = titled)
     }
     val detail = @Composable { m: Modifier -> device?.let { DeviceScreen(it, shown, now, makers, act, { open = null }, m) } ?: Unit }
 
@@ -58,14 +58,14 @@ fun Frame(state: DoorState, now: Now, makers: Makers, act: Act, around: Around, 
                             PrimaryTabRow(right.ordinal - 1, containerColor = androidx.compose.ui.graphics.Color.Transparent) {
                                 listOf(Tab.Hotspot, Tab.Settings).forEach { t -> Tab(t == right, { tab = t }, text = { Text(t.label) }) }
                             }
-                            places.SaveableStateProvider(right.name) { other(right, Modifier) }
+                            places.SaveableStateProvider(right.name) { other(right, false) }
                         }
                     }
                 }
             } else Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
                     if (device != null) detail(Modifier)
-                    else places.SaveableStateProvider(tab.name) { if (tab == Tab.Door) home(Modifier) else other(tab, Modifier) }
+                    else places.SaveableStateProvider(tab.name) { if (tab == Tab.Door) home(Modifier) else other(tab, true) }
                 }
                 NavigationBar(containerColor = MaterialTheme.colorScheme.background, windowInsets = WindowInsets(0)) {
                     Tab.entries.forEach { t -> NavigationBarItem(t == tab, { tab = t; open = null }, { Icon(t.icon, null) }, label = { Text(t.label) }) }

@@ -17,10 +17,10 @@ import dev.doorman.DoorState
 import dev.doorman.Link
 
 @Composable
-fun SettingsScreen(state: DoorState, act: Act, around: Around, modifier: Modifier = Modifier) {
+fun SettingsScreen(state: DoorState, act: Act, around: Around, modifier: Modifier = Modifier, titled: Boolean = true) {
     var handing by rememberSaveable { mutableStateOf(false) }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 32.dp)) {
-        Text("Settings", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+        if (titled) Text("Settings", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
 
         Section("On watch") {
             if (!around.mayNotify) TapRow("Allow notifications", "Without them, nobody is asked about when they want to join.", MaterialTheme.colorScheme.error, around.notifications)
@@ -58,7 +58,7 @@ fun SettingsScreen(state: DoorState, act: Act, around: Around, modifier: Modifie
         Section("Before you remove Doorman") {
             TapRow("Hand back to Android", "Forgets every device and lets everyone in. Otherwise blocked devices stay blocked, and Allowed only stays on, with nothing to show why.", MaterialTheme.colorScheme.error) { handing = true }
         }
-        Text("Doorman ${BuildConfig.VERSION_NAME}", Modifier.padding(top = 24.dp, start = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Doorman ${BuildConfig.VERSION_NAME}", Modifier.padding(top = 24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (handing) Confirm("Hand back to Android?", "All names, limits and blocked or allowed devices are forgotten, and anyone with the password can join.", "Hand back", { handing = false }) { act { handBack() } }
 }

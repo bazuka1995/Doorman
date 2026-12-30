@@ -37,7 +37,9 @@ android {
 
     buildTypes {
         getByName("release") {
-            isMinifyEnabled = false // the hidden Android calls go by name
+            // Only to leave out what isn't used, mostly thousands of icons: 49 MB without. Nothing is renamed or rewritten.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "keep.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }

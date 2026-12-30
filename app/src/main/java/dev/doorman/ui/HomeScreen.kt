@@ -47,8 +47,8 @@ fun HomeScreen(state: DoorState, now: Now, makers: Makers, act: Act, around: Aro
     val out = book.devices.values.filter { it.refusal(now) != null && it.mac !in book.present }.sortedByDescending { it.lastSeen }
     val known = book.devices.values.filter { it.standing == Standing.Allowed && it.refusal(now) == null && it.mac !in book.present }.sortedByDescending { it.lastSeen }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 32.dp)) {
-        if (state.link !in setOf(Link.Ready, Link.Checking)) ShizukuCard(state.link, around)
-        state.problem?.let { ProblemCard(it, act, around) }
+        if (state.link !in setOf(Link.Ready, Link.Checking)) ShizukuCard(state.link, state.problem == Problem.CantControl, around)
+        state.problem?.takeIf { it != Problem.CantControl }?.let { ProblemCard(it, act, around) }
         Entrance(state, now, act, onShare)
 
         Section("Who can join") {
@@ -121,7 +121,7 @@ private fun Entrance(state: DoorState, now: Now, act: Act, onShare: () -> Unit) 
                 Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium,
             )
             Text(
-                if (state.on) state.setup?.name ?: "" else if (state.link == Link.Ready) "Tap the door to switch it on" else "",
+                if (state.on) state.setup?.name ?: "" else if (state.link == Link.Ready) "Tap the door to open it" else "",
                 style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             if (state.on) {
@@ -149,13 +149,13 @@ private fun TimerPanel(state: DoorState, now: Now, act: Act) {
         ) {
             Icon(Icons.Rounded.Timer, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             val text = when {
-                ends != null && state.link != Link.Ready -> "Timer paused"
+                ends != null && state.link != Link.Ready -> "Timer waits for Shizuku"
                 ends != null -> "Switches off in ${left((ends - now.elapsed).coerceAtLeast(0))}"
                 state.prefs.timer != null -> "Switches off after ${minutes(state.prefs.timer)}"
                 else -> "No timer"
             }
             Text(text, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium.numbers)
-            if (ends != null) TextButton({ act { moreSession(15) } }) { Text("+15 min") }
+            if (ends != null && state.link == Link.Ready) TextButton({ act { moreSession(15) } }) { Text("+15 min") }
             Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (open) MinuteChoices(state.prefs.timer, "No timer", listOf(30, 60, 120), { m -> act { timer(m) } }, Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp))
@@ -204,14 +204,14 @@ private fun DeviceRow(d: Device, makers: Makers, note: String, refused: Boolean 
 }
 
 @Composable
-private fun ShizukuCard(link: Link, around: Around) = Panel(Modifier.padding(bottom = 20.dp), MaterialTheme.colorScheme.tertiaryContainer) {
+private fun ShizukuCard(link: Link, urgent: Boolean, around: Around) = Panel(Modifier.padding(bottom = 20.dp), MaterialTheme.colorScheme.tertiaryContainer) {
     Column(Modifier.padding(18.dp)) {
         val (title, text, button) = when (link) {
             Link.NotInstalled -> Triple("Doorman needs Shizuku", "Android keeps the hotspot's controls to itself. Shizuku lets Doorman use them, without root.", "Get Shizuku")
             Link.NotRunning -> Triple("Start Shizuku", "It has to be started again after each restart of the phone. Doorman carries on by itself once it runs.", "Open Shizuku")
             else -> Triple("Let Doorman use Shizuku", "Doorman only uses it for the hotspot.", "Allow")
         }
-        Lines(title, null); Text(text, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
+        Lines(title, null); Text(if (urgent) Problem.CantControl.text else text, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
         Button({ when (link) { Link.NotInstalled -> around.getShizuku(); Link.NotRunning -> around.openShizuku(); else -> around.askShizuku() } }, Modifier.padding(top = 12.dp)) { Text(button) }
     }
 }
@@ -229,7 +229,7 @@ private fun ProblemCard(p: Problem, act: Act, around: Around) = Panel(Modifier.p
                 Problem.Unfamiliar -> Button(around.shareReport, colors = colors) { Text("Share report") }
                 else -> Unit
             }
-            if (p != Problem.CantControl && p != Problem.Unfamiliar) TextButton({ act { dismissProblem() } }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer)) { Text("Dismiss") }
+            if (p != Problem.Unfamiliar) TextButton({ act { dismissProblem() } }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer)) { Text("Dismiss") }
         }
     }
 }

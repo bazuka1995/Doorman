@@ -16,6 +16,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -43,8 +44,8 @@ typealias Act = (Keeper.() -> Unit) -> Unit
 @Composable
 fun Section(title: String, modifier: Modifier = Modifier, note: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(modifier.fillMaxWidth().padding(top = 26.dp)) {
-        Text(title, Modifier.padding(horizontal = 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-        if (note != null) Text(note, Modifier.padding(horizontal = 4.dp, vertical = 2.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+        if (note != null) Text(note, Modifier.padding(vertical = 2.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Panel(Modifier.padding(top = 10.dp), content = content)
     }
 }
@@ -82,7 +83,8 @@ fun TapRow(title: String, note: String?, color: Color = Color.Unspecified, onCli
 fun <T> Choices(options: List<Pair<T, String>>, chosen: T, onChoose: (T) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     FlowRow(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { (value, label) ->
-            FilterChip(value == chosen, { onChoose(value) }, { Text(label) }, Modifier.semantics { role(Role.RadioButton) }, enabled)
+            FilterChip(value == chosen, { onChoose(value) }, { Text(label) }, Modifier.semantics { role(Role.RadioButton) }, enabled,
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primary, selectedLabelColor = MaterialTheme.colorScheme.onPrimary))
         }
     }
 }
