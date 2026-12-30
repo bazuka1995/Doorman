@@ -19,27 +19,31 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import dev.doorman.DoorState
+import dev.doorman.Link
 import dev.doorman.data.Makers
 import dev.doorman.rules.*
 
 @Composable
-fun DeviceScreen(d: Device, state: DoorState, now: Now, makers: Makers, act: Act, onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun DeviceScreen(d: Device, state: DoorState, now: Now, makers: Makers, act: Act, onBack: () -> Unit, modifier: Modifier = Modifier, alerts: @Composable () -> Unit = {}) {
     val here = d.mac in state.book.present
     val refused = d.refusal(now)
     var renaming by rememberSaveable(d.mac) { mutableStateOf(false) }
     var forgetting by rememberSaveable(d.mac) { mutableStateOf(false) }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 32.dp)) {
+        alerts()
         IconButton(onBack, Modifier.offset(x = (-12).dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(d.title(makers), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
             IconButton({ renaming = true }) { Icon(Icons.Rounded.Edit, "Rename") }
         }
         Text(
-            d.refusedBecause(now) ?: when { here && d.standing == Standing.Allowed -> "Connected, always allowed"; here -> "Connected"; d.standing == Standing.Allowed -> "Allowed, not here now"; else -> "Not here now" },
+            state.note(d, now) ?: when { here && d.standing == Standing.Allowed -> "Connected, always allowed"; here -> "Connected"; d.standing == Standing.Allowed -> "Allowed, not here now"; else -> "Not here now" },
             style = MaterialTheme.typography.bodyLarge, color = if (refused != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        FlowRow(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val can = state.canRefuse
+        if (!can) Text("This phone's hotspot can't refuse single devices, so it can only be named here.", Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (can) FlowRow(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             when (refused) {
                 Refusal.Blocked -> Button({ act { unblock(d.mac) } }) { Text("Unblock") }
                 Refusal.Paused -> Button({ act { resume(d.mac) } }) { Text("Resume") }
@@ -48,18 +52,18 @@ fun DeviceScreen(d: Device, state: DoorState, now: Now, makers: Makers, act: Act
             }
             if (refused != Refusal.Blocked) OutlinedButton({ act { block(d.mac) } }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Block") }
         }
-        if (refused != null) Text(
-            "When it's let in again, connect again on the device itself: a hotspot can't call it back.",
+        if (can && (refused != null || state.link != Link.Ready)) Text(
+            if (state.link != Link.Ready) "What you change here waits until Shizuku runs." else "When it's let in again, connect again on the device itself: a hotspot can't call it back.",
             Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        if (refused == null) Section("Pause", note = "Disconnects it, and lets it back in after:") {
+        if (can && refused == null) Section("Pause", note = "Disconnects it, and lets it back in after:") {
             FlowRow(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(15 to "15 min", 60 to "1 h", null to "Until I resume it").forEach { (m, label) -> AssistChip({ act { pause(d.mac, m) } }, { Text(label) }) }
             }
         }
 
-        Section("Time limits", note = if (state.book.allowedOnly) null else "With Everyone, a device that changes its address gets fresh time. Allowed only prevents that.") {
+        if (can) Section("Time limits", note = if (state.book.allowedOnly) null else "With Everyone, a device that changes its address gets fresh time. Allowed only prevents that.") {
             Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
                 val usual = listOf(30, 60, 120)
                 Lines("Each session", "Since the hotspot was switched on. Used ${time(d.usedSession)}${d.sessionLeft?.let { ", ${left(it.coerceAtLeast(0))} left" } ?: ""}")

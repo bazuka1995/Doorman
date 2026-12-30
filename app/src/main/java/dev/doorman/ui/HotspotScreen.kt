@@ -12,11 +12,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
 import dev.doorman.DoorState
 import dev.doorman.Link
 import dev.doorman.hotspot.Band
@@ -40,6 +43,15 @@ private val Band.note get() = when (this) {
     Band.Both -> "Each device uses what suits it. Costs a little more battery."
 }
 
+/** What was typed and not saved yet. It stays when the phone is folded or another screen is shown, but only in memory: it has the password. */
+class Drafts : ViewModel() {
+    private var from: Setup? = null
+    private var draft: MutableState<Setup>? = null
+
+    /** Starts anew when the saved settings themselves changed. */
+    fun of(saved: Setup): MutableState<Setup> = draft?.takeIf { from == saved } ?: mutableStateOf(saved).also { draft = it; from = saved }
+}
+
 /** What's wrong with these settings, in words; null if nothing is. */
 fun Setup.wrong(): String? = when {
     name.isBlank() -> "The hotspot needs a name."
@@ -51,16 +63,19 @@ fun Setup.wrong(): String? = when {
 }
 
 @Composable
-fun HotspotScreen(state: DoorState, act: Act, onShare: () -> Unit, modifier: Modifier = Modifier, titled: Boolean = true) {
+fun HotspotScreen(state: DoorState, act: Act, around: Around, drafts: Drafts, onShare: () -> Unit, modifier: Modifier = Modifier, titled: Boolean = true, alerts: @Composable () -> Unit = {}) {
     val saved = state.setup
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 32.dp)) {
+        alerts()
         if (titled) Text("Hotspot", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
         if (saved == null) {
-            Text("Your hotspot's settings show here once Shizuku is ready.", Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val strange = state.link == Link.Ready
+            Text(if (strange) "Doorman couldn't read your hotspot's settings." else "Your hotspot's settings show here once Shizuku is ready.", Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (strange) FilledTonalButton(around.shareReport, Modifier.padding(top = 12.dp)) { Text("Share report") }
             return@Column
         }
         // What was typed stays, unless the settings themselves changed.
-        var s by remember(saved) { mutableStateOf(saved) }
+        var s by drafts.of(saved)
         var show by rememberSaveable { mutableStateOf(false) }
         var sure by rememberSaveable { mutableStateOf(false) }
         val can = state.abilities
@@ -107,7 +122,8 @@ fun HotspotScreen(state: DoorState, act: Act, onShare: () -> Unit, modifier: Mod
             if (most > 1 && state.canRefuse) Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
                 val value = if (s.maxDevices == 0) most else s.maxDevices.coerceAtMost(most)
                 Lines("Most devices at once", if (s.maxDevices == 0) "$most, as many as this phone can" else "$value")
-                Slider(value.toFloat(), { v -> s = s.copy(maxDevices = v.toInt().let { if (it >= most) 0 else it }) }, valueRange = 1f..most.toFloat(), steps = (most - 2).coerceAtLeast(0))
+                Slider(value.toFloat(), { v -> s = s.copy(maxDevices = v.toInt().let { if (it >= most) 0 else it }) }, valueRange = 1f..most.toFloat(), steps = (most - 2).coerceAtLeast(0),
+                    modifier = Modifier.semantics { contentDescription = "Most devices at once"; stateDescription = "$value" })
             }
             SwitchRow("Switch off when nobody's connected", "Android does this by itself, also without Doorman.", s.autoOff, { s = s.copy(autoOff = it) })
             if (s.autoOff) Choices(
@@ -122,6 +138,7 @@ fun HotspotScreen(state: DoorState, act: Act, onShare: () -> Unit, modifier: Mod
         if (s != saved) {
             Text(
                 wrong ?: listOfNotNull(
+                    if (state.link != Link.Ready) "Start Shizuku to save this." else null,
                     if (restart) "This disconnects everyone for a moment." else null,
                     if (stranger) "Most devices use another address for each network name, so the ones you know may look new after this." else null,
                 ).joinToString(" "),

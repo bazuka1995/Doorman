@@ -32,15 +32,20 @@ private class FakeHotspot : Hotspot {
     var result = StartResult.Started
     var gone = false
     var stuck = false
+    var slowStop = false
+    var broken: Throwable? = null // in starting and stopping
+    var brokenLists: Throwable? = null
+    var refusesLists = false
 
     private fun check() { if (gone) throw IllegalStateException("binder haven't been received") }
     override fun connect(onEvent: (HotspotEvent) -> Unit) { check(); connects++; send = onEvent }
-    override suspend fun start(): StartResult { check(); starts++; if (result == StartResult.Started) switch(true); return result }
-    override fun stop() { check(); stops++; if (!stuck) switch(false) }
+    override suspend fun start(): StartResult { check(); starts++; broken?.let { throw it }; if (result == StartResult.Started) switch(true); return result }
+    override fun stop() { check(); stops++; broken?.let { throw it }; if (!stuck && !slowStop) switch(false) }
     override fun setup() = check().let { now }
     override fun lists() = check().let { saved }
     override fun write(lists: Lists): Boolean {
-        check(); require(lists.allowed.none { it in lists.blocked })
+        check(); brokenLists?.let { throw it }; require(lists.allowed.none { it in lists.blocked })
+        if (refusesLists) return false
         saved = lists; writes += lists
         if (running != null && !now.needsRestart(running!!)) enforce()
         return true
@@ -228,5 +233,119 @@ class KeeperTest {
     @Test fun `full is no question`() = door { k, h ->
         k.turnOn(); settled(); h.send(HotspotEvent.TurnedAway(B, true)); settled()
         assertEquals(Problem.Full, k.state.value.problem); assertEquals(emptyList<String>(), out.asked)
+    }
+
+    @Test fun `after the timer it can be switched on again at once`() = door { k, h ->
+        k.timer(30); k.turnOn(); settled(); wait(30 * MIN + 1000); assertFalse(k.state.value.on)
+        wait(30_000); k.turnOn(); settled(); wait(10_000)
+        assertTrue(k.state.value.on); assertEquals(1, h.stops)
+        wait(30 * MIN); assertFalse("with its own 30 minutes", k.state.value.on)
+    }
+
+    @Test fun `a timer chosen or removed while it's off holds`() = door { k, _ ->
+        k.turnOn(); settled(); k.turnOff(); settled(); k.timer(30); settled(); wait(60_000); k.turnOn(); settled()
+        wait(29 * MIN); assertTrue(k.state.value.on); wait(MIN + 1000); assertFalse(k.state.value.on)
+        wait(5 * MIN); k.turnOn(); settled(); k.turnOff(); settled(); k.timer(null); settled(); k.turnOn(); settled()
+        wait(120 * MIN); assertTrue(k.state.value.on)
+    }
+
+    @Test fun `an old session doesn't end a new one`() {
+        val h = FakeHotspot()
+        for (openedOn in listOf(true, false)) runTest {
+            fun keeper(at: Long) = Keeper(h, Store(dir.root), { now().copy(elapsed = at + testScheduler.currentTime) }, CoroutineScope(StandardTestDispatcher(testScheduler)), out)
+            h.now = h.now.copy(); h.switch(false)
+            keeper(MIN).run { onLink(Link.Ready); settled(); h.send(HotspotEvent.PowerIs(Power.Off)); timer(60); settled(); turnOn(); settled() }
+            h.stops = 0
+            keeper(600 * MIN).run {
+                onLink(Link.Ready); settled(); h.send(HotspotEvent.PowerIs(if (openedOn) Power.On else Power.Off)); settled()
+                if (!openedOn) { turnOn(); settled() }
+                wait(MIN)
+                assertTrue(state.value.on); assertEquals(0, h.stops); assertTrue(state.value.book.session!!.ends!! > 600 * MIN)
+            }
+        }
+    }
+
+    @Test fun `what fails says so, and is never tried without end`() = door { k, h ->
+        h.broken = NoSuchMethodException("startTethering"); k.turnOn(); settled(); wait(60_000)
+        assertEquals(Problem.Unfamiliar, k.state.value.problem); assertFalse(k.state.value.busy)
+        h.broken = null; k.turnOn(); settled(); assertNull(k.state.value.problem); assertTrue(k.state.value.on)
+        k.timer(30); settled(); h.broken = NoSuchMethodException("stopTethering"); wait(40 * MIN)
+        assertEquals(1, h.stops); assertEquals(Problem.CantStop, k.state.value.problem)
+    }
+
+    @Test fun `lists that can't be written say so, and the rest goes on`() = door { k, h ->
+        k.timer(30); k.turnOn(); settled(); h.join(setOf(A)); h.brokenLists = SecurityException("no"); k.block(A); settled()
+        assertEquals(Problem.ListsNotSaved, k.state.value.problem)
+        assertEquals("kept for later", Standing.Blocked, Store(dir.root).load().book.devices[A]!!.standing)
+        h.brokenLists = null; h.refusesLists = true; k.wake(); wait(10_000); assertEquals(Problem.ListsNotSaved, k.state.value.problem)
+        h.refusesLists = false; k.wake(); settled(); assertNull(k.state.value.problem); assertFalse(A in h.here)
+        h.brokenLists = SecurityException("no"); k.unblock(A); wait(31 * MIN); assertFalse("the timer still works", k.state.value.on)
+    }
+
+    @Test fun `not being able to connect stays on screen`() = runTest {
+        val h = object : Hotspot by FakeHotspot() { override fun setup(): Setup = throw NoSuchMethodException("getBands") }
+        var send: (HotspotEvent) -> Unit = {}
+        val k = Keeper(object : Hotspot by h { override fun connect(onEvent: (HotspotEvent) -> Unit) { send = onEvent } }, Store(dir.root), { now() }, CoroutineScope(StandardTestDispatcher(testScheduler)), out)
+        k.onLink(Link.Ready); settled(); send(HotspotEvent.PowerIs(Power.Off)); settled(); assertEquals(Problem.Unfamiliar, k.state.value.problem)
+        send(HotspotEvent.PowerIs(Power.On)); settled(); assertEquals(Problem.Unfamiliar, k.state.value.problem)
+        k.onLink(Link.Ready); settled(); assertEquals(Problem.Unfamiliar, k.state.value.problem)
+    }
+
+    @Test fun `hand back needs Shizuku, and forgets only when it's done`() = door { k, h ->
+        k.turnOn(); settled(); h.join(setOf(A)); h.send(HotspotEvent.Addresses(listOf(Address(A, "1.2.3.4", "MacBook")))); k.block(B); k.allowedOnly(true); settled()
+        k.onLink(Link.NotRunning); k.handBack(); settled()
+        assertEquals(Standing.Blocked, k.state.value.book.devices[B]!!.standing); assertEquals("Start Shizuku first", k.state.value.said!!.text)
+        k.onLink(Link.Ready); settled(); h.refusesLists = true; k.handBack(); settled()
+        assertTrue(k.state.value.book.allowedOnly); assertEquals(Problem.ListsNotSaved, k.state.value.problem)
+        h.refusesLists = false; k.handBack(); settled()
+        assertEquals(Lists(false, emptySet(), emptySet()), h.saved); assertEquals(setOf(A), k.state.value.book.devices.keys)
+        assertEquals("MacBook", k.state.value.book.devices[A]!!.hostName); assertEquals(Standing.New, k.state.value.book.devices[A]!!.standing)
+    }
+
+    @Test fun `only who really stays counts, and it ends by itself`() = door { k, h ->
+        k.turnOn(); settled(); h.join(setOf(A, B)); settled(); h.now = h.now.copy(password = "changed elsewhere")
+        k.block(A); wait(5800); h.join(setOf(B)); settled(); k.block(B); wait(300)
+        assertNull("B only just got blocked", k.state.value.problem)
+        wait(6000); assertEquals(Problem.NeedsRestart, k.state.value.problem)
+        k.dismissProblem(); settled(); k.rename(B, "Old"); wait(10_000); assertNull("answered already", k.state.value.problem)
+        h.join(setOf(A, B)); wait(7000); assertEquals("but A is another", Problem.NeedsRestart, k.state.value.problem)
+        h.join(emptySet()); settled(); assertNull(k.state.value.problem)
+    }
+
+    @Test fun `changing one limit keeps the time given on the other`() = door { k, h ->
+        k.turnOn(); settled(); h.join(setOf(A)); k.limits(A, null, 10); settled(); wait(11 * MIN); assertFalse(A in h.here)
+        k.moreTime(A, 30); settled(); assertEquals("Now connect again on that device", k.state.value.said!!.text)
+        h.tries(A); settled(); wait(MIN); k.limits(A, 60, 10); settled(); assertTrue(A in h.here)
+    }
+
+    @Test fun `the timer alone is reason enough to say that Shizuku stopped`() = door { k, _ ->
+        k.timer(60); k.turnOn(); settled(); k.onLink(Link.NotRunning); settled(); assertEquals(Problem.CantControl, k.state.value.problem)
+    }
+
+    @Test fun `after the phone restarted nobody is here`() = runTest {
+        val h = FakeHotspot(); val scope = CoroutineScope(StandardTestDispatcher(testScheduler))
+        Keeper(h, Store(dir.root), { now() }, scope, out).run { onLink(Link.Ready); settled(); h.switch(true); h.join(setOf(A)); settled() }
+        val k = Keeper(h, Store(dir.root), { now().copy(boot = 2, elapsed = 1000) }, scope, out)
+        k.onLink(Link.NotRunning); k.onBroadcast(Power.On); settled()
+        assertEquals(emptyList<Device>(), k.state.value.connected); assertTrue(A in k.state.value.book.devices)
+    }
+
+    @Test fun `a failed save is tried again`() = door { k, _ ->
+        val blocker = java.io.File(dir.root, "doorman.new.json").apply { delete(); mkdir() }
+        k.block(A); wait(1000); blocker.delete(); wait(61_000)
+        assertEquals(Standing.Blocked, Store(dir.root).load().book.devices[A]!!.standing)
+    }
+
+    @Test fun `a restart that takes long to stop still starts`() = door { k, h ->
+        k.timer(60); k.turnOn(); settled(); h.slowStop = true; k.restart(); wait(13_000)
+        assertEquals(Problem.CantStop, k.state.value.problem); assertEquals(61 * MIN + 4 * MIN, k.state.value.book.session!!.ends)
+        h.switch(false); settled(); wait(1000)
+        assertTrue(k.state.value.on); assertNull(k.state.value.problem); assertEquals(2, h.starts)
+    }
+
+    @Test fun `toggle waits to hear whether it's on`() = runTest {
+        val h = FakeHotspot(); val k = Keeper(h, Store(dir.root), { now() }, CoroutineScope(StandardTestDispatcher(testScheduler)), out)
+        k.onLink(Link.Ready); k.toggle(); settled(); h.switch(true); wait(1000)
+        assertEquals(0, h.starts); assertEquals(1, h.stops)
     }
 }

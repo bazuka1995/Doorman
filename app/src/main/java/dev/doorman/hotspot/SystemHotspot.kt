@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import android.net.MacAddress
 import android.os.IBinder
 import dev.doorman.Log
+import dev.doorman.brief
 import dev.doorman.rules.Lists
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
@@ -44,7 +45,7 @@ private fun listener(type: Class<*>, handle: (String, Array<out Any?>) -> Unit):
             "equals" -> self === args?.get(0)
             "toString" -> "Doorman"
             else -> {
-                runCatching { handle(method.name, args ?: emptyArray()) }.onFailure { Log.add("event ${method.name}: $it") }
+                runCatching { handle(method.name, args ?: emptyArray()) }.onFailure { Log.add("event ${method.name}: ${it.brief()}") }
                 null
             }
         }
@@ -77,6 +78,7 @@ class SystemHotspot(context: Context, private val service: (String) -> IBinder) 
     // Kept, as Android only holds on to them loosely.
     private var softAp: Any? = null
     private var clients: Any? = null
+    private var both = false
 
     @Synchronized
     override fun connect(onEvent: (HotspotEvent) -> Unit) {
@@ -92,7 +94,7 @@ class SystemHotspot(context: Context, private val service: (String) -> IBinder) 
             }
             tethering.call("registerTetheringEventCallback", now, l)
             clients = l
-        }.onFailure { Log.add("no names or addresses: $it") }
+        }.onFailure { Log.add("no names or addresses: ${it.brief()}") }
     }
 
     private fun softApEvent(name: String, args: Array<out Any?>): HotspotEvent? = when (name) {
@@ -120,6 +122,8 @@ class SystemHotspot(context: Context, private val service: (String) -> IBinder) 
 
     private fun abilities(cap: Any): Abilities {
         fun can(bit: Int) = cap.call("areFeaturesSupported", 1L shl bit) as Boolean
+        // Asked anew each time, but without Shizuku there's no answer, and then the last one holds.
+        runCatching { wifi.call("isBridgedApConcurrencySupported") as Boolean }.onSuccess { both = it }
         return Abilities(
             canRefuse = can(1),
             maxDevices = cap.call("getMaxSupportedClients") as Int,
@@ -130,7 +134,7 @@ class SystemHotspot(context: Context, private val service: (String) -> IBinder) 
             channels = listOf(Band.G2, Band.G5, Band.G6).associateWith { band ->
                 runCatching { (cap.call("getSupportedChannelList", band.code) as IntArray).sorted() }.getOrDefault(emptyList())
             },
-            bothBands = runCatching { wifi.call("isBridgedApConcurrencySupported") as Boolean }.getOrDefault(false),
+            bothBands = both,
         )
     }
 

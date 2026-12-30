@@ -41,16 +41,18 @@ class App : Application(), Outside {
 
     override fun onCreate() {
         super.onCreate()
+        rememberCrashes(filesDir)
         notices.makeChannels()
         val (hotspot, link) = parts(this)
         this.link = link
         keeper = Keeper(hotspot, Store(filesDir), { now(this) }, scope, this)
         ContextCompat.registerReceiver(this, object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                power(intent.getIntExtra("wifi_state", 0))?.let(keeper::onBroadcast)
+                // 1 is the phone's hotspot. Another app's own little network (to pair a camera, say) is announced the same way, with 2.
+                if (intent.getIntExtra("android.net.wifi.extra.WIFI_AP_MODE", 1) == 1) power(intent.getIntExtra("wifi_state", 0))?.let(keeper::onBroadcast)
             }
         }, IntentFilter("android.net.wifi.WIFI_AP_STATE_CHANGED"), ContextCompat.RECEIVER_NOT_EXPORTED)
-        link.start(keeper::onLink)
+        link.start { if (it == Link.Ready) notices.shizukuIsBack(); keeper.onLink(it) }
     }
 
     /** Shizuku needs a moment after the app starts, also when it's a tap on the tile or an alarm that started it. */

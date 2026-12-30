@@ -5,7 +5,6 @@ import android.content.Context
 import dev.doorman.hotspot.*
 import dev.doorman.rules.Lists
 import kotlinx.coroutines.*
-import org.lsposed.hiddenapibypass.HiddenApiBypass
 
 /** The real hotspot, or with `adb shell setprop debug.doorman.pretend 1` one that only pretends, for an emulator. Never in a release. */
 @SuppressLint("PrivateApi")
@@ -14,7 +13,7 @@ fun parts(context: Context): Pair<Hotspot, LinkSource> {
         Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "debug.doorman.pretend") == "1"
     }.getOrDefault(false)
     if (pretend) return PretendHotspot() to PretendLink
-    HiddenApiBypass.addHiddenApiExemptions("Landroid/net/")
+    openHidden()
     return SystemHotspot(context, ::throughShizuku) to ShizukuLink(context)
 }
 

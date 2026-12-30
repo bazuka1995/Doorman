@@ -74,8 +74,8 @@ fun Lines(title: String, note: String?, modifier: Modifier = Modifier, color: Co
 }
 
 @Composable
-fun TapRow(title: String, note: String?, color: Color = Color.Unspecified, onClick: () -> Unit) =
-    Lines(title, note, Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 64.dp).padding(horizontal = 18.dp, vertical = 14.dp), color)
+fun TapRow(title: String, note: String?, color: Color = Color.Unspecified, enabled: Boolean = true, onClick: () -> Unit) =
+    Lines(title, note, Modifier.fillMaxWidth().clickable(enabled, role = Role.Button, onClick = onClick).heightIn(min = 64.dp).padding(horizontal = 18.dp, vertical = 14.dp), color)
 
 /** A few choices, of which one holds. They wrap when the text is large. */
 @OptIn(ExperimentalLayoutApi::class)

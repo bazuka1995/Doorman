@@ -8,6 +8,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -56,7 +59,7 @@ class ScreenshotTest {
 
     private val asked = mutableListOf<String>()
     private fun show(state: DoorState, tab: Tab = Tab.Door, device: String? = null, dark: Boolean = false, around: Around = Around()) {
-        rule.setContent { DoormanTheme(dark) { Frame(state, now, makers, { asked += "act" }, around, tab, device) } }
+        rule.setContent { DoormanTheme(dark) { Frame(state, now, makers, { asked += "act" }, around, startTab = tab, startDevice = device) } }
         rule.waitForIdle()
     }
 
@@ -99,6 +102,38 @@ class ScreenshotTest {
         rule.onNodeWithText("Allow").performScrollTo().performClick(); assertEquals(3, asked.size)
         rule.onNodeWithText("Work laptop").performScrollTo().performClick()
         rule.onNodeWithText("Wi-Fi address").assertExists(); rule.onNodeWithText("Made by Apple").assertExists()
+    }
+
+    @Test fun `what was typed stays on another tab`() {
+        show(on, Tab.Hotspot)
+        rule.onNodeWithText("Pretend hotspot").performTextReplacement("New name")
+        rule.onNodeWithText("Settings").performClick(); rule.onNodeWithText("Hotspot").performClick()
+        rule.onNodeWithText("New name").assertExists()
+        rule.onNodeWithText("Save and restart hotspot").performScrollTo().assertIsEnabled()
+    }
+
+    @Test fun `everything says what isn't done`() {
+        val here = on.copy(link = Link.NotRunning, problem = Problem.CantControl, book = on.book.change(phone.mac) { it.copy(standing = Standing.Blocked) })
+        show(here, device = phone.mac)
+        rule.onNodeWithText("Blocked, but still connected").assertExists(); rule.onNodeWithText("Start Shizuku").assertExists()
+        shot("blocked-later")
+        rule.onNodeWithText("Settings").performClick()
+        rule.onNodeWithText("Hand back to Android", substring = true).performScrollTo().assertIsNotEnabled()
+    }
+
+    @Test fun `a named device doesn't vanish when it leaves`() {
+        show(on.copy(book = Book(listOf(Device("ae:22:91:00:00:05", name = "Emma's phone", dayLimit = 60, lastSeen = 1)).associateBy { it.mac })))
+        rule.onNodeWithText("Emma's phone").assertExists()
+    }
+
+    @Test fun `nothing is offered that the phone can't do`() {
+        show(on.copy(abilities = abilities.copy(canRefuse = false)), device = phone.mac)
+        rule.onNodeWithText("Block").assertDoesNotExist(); rule.onNodeWithText("Time limits").assertDoesNotExist()
+    }
+
+    @Test fun `it says that a device has to connect again`() {
+        show(on.copy(said = Said("Now connect again on that device", now.elapsed)))
+        rule.onNodeWithText("Now connect again on that device").assertExists(); shot("said")
     }
 
     @Test fun words() {

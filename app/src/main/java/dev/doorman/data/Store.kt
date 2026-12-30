@@ -4,6 +4,7 @@ import dev.doorman.rules.Book
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.IOException
 import java.security.SecureRandom
 
 @Serializable
@@ -41,6 +42,6 @@ class Store(private val dir: File) {
         val new = File(dir, "doorman.new.json")
         new.outputStream().use { it.write(json.encodeToString(saved).toByteArray()); it.fd.sync() }
         if (read(file) != null) file.renameTo(old)
-        new.renameTo(file)
+        if (!new.renameTo(file)) throw IOException("not renamed")
     }
 }

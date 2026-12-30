@@ -1,5 +1,8 @@
 package dev.doorman.ui
 
+import dev.doorman.DoorState
+import dev.doorman.Link
+import dev.doorman.Problem
 import dev.doorman.data.Makers
 import dev.doorman.data.isPrivateAddress
 import dev.doorman.rules.Device
@@ -33,6 +36,14 @@ fun Device.refusedBecause(now: Now): String? = when (refusal(now)) {
     Refusal.SessionOver -> "Time is up for this session"
     Refusal.DayOver -> "Time is up for today"
     null -> null
+}
+
+/** Without Shizuku, or if Android said no, what was chosen isn't so yet. */
+fun DoorState.note(d: Device, now: Now): String? = d.refusedBecause(now)?.let { if (d.mac in book.present && (link != Link.Ready || problem == Problem.ListsNotSaved)) "$it, but still connected" else it }
+
+fun lastHere(d: Device, now: Now): String = when {
+    now.wall - d.lastSeen < 12 * 60 * 60_000 -> "Last here at ${clockTime(d.lastSeen)}"
+    else -> "Last here on ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(d.lastSeen))}"
 }
 
 fun addressNote(mac: String, makers: Makers): String =

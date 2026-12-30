@@ -15,6 +15,7 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,12 +28,18 @@ import androidx.lifecycle.repeatOnLifecycle
 import dev.doorman.hotspot.openShizuku
 import dev.doorman.ui.Around
 import dev.doorman.ui.DoormanTheme
+import dev.doorman.ui.Drafts
 import dev.doorman.ui.Frame
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     private var around by mutableStateOf(Around())
-    private val mayNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { look() }
+    private val mayNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        look()
+        // Android threw away what was shown before.
+        if (ok && WatchService.isRunning) app.notices.show(Notices.WATCH_ID, app.notices.watch(app.keeper.state.value))
+    }
+    private val drafts by viewModels<Drafts>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,7 +52,7 @@ class MainActivity : ComponentActivity() {
                 }
                 // Asked when it first makes sense: with everyone let in, there's hardly anything to tell.
                 LaunchedEffect(state.on) { if (state.on && !around.mayNotify && savedInstanceState == null) mayNotify.launch(Manifest.permission.POST_NOTIFICATIONS) }
-                Frame(state, now, app.makers, { it(app.keeper) }, around)
+                Frame(state, now, app.makers, { it(app.keeper) }, around, drafts)
             }
         }
     }
@@ -58,9 +65,14 @@ class MainActivity : ComponentActivity() {
         app.keeper.refresh()
     }
 
-    override fun onStart() { super.onStart(); app.visible = true; app.notices.tell(null) }
+    override fun onStart() { super.onStart(); app.visible = true; app.notices.tell(null); app.notices.shizukuIsBack(); app.keeper.wake() }
 
-    override fun onStop() { app.visible = false; super.onStop() }
+    override fun onStop() {
+        app.visible = false
+        // Still true, and from now on the screen doesn't say it.
+        app.tell(app.keeper.state.value.problem.takeIf { it == Problem.NeedsRestart || it == Problem.CantControl || it == Problem.NotOnWatch })
+        super.onStop()
+    }
 
     @SuppressLint("BatteryLife") // Not from the Play Store, and keeping limits on time is what it's for.
     private fun look() {

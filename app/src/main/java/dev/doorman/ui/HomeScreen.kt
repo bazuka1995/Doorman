@@ -45,10 +45,9 @@ fun HomeScreen(state: DoorState, now: Now, makers: Makers, act: Act, around: Aro
     val connected = state.connected.sortedBy { it.firstSeen }
     val waiting = state.waiting(now)
     val out = book.devices.values.filter { it.refusal(now) != null && it.mac !in book.present }.sortedByDescending { it.lastSeen }
-    val known = book.devices.values.filter { it.standing == Standing.Allowed && it.refusal(now) == null && it.mac !in book.present }.sortedByDescending { it.lastSeen }
+    val known = book.devices.values.filter { it.refusal(now) == null && it.mac !in book.present && it !in waiting && (it.chosen || it.lastSeen > 0) }.sortedByDescending { it.lastSeen }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 32.dp)) {
-        if (state.link !in setOf(Link.Ready, Link.Checking)) ShizukuCard(state.link, state.problem == Problem.CantControl, around)
-        state.problem?.takeIf { it != Problem.CantControl }?.let { ProblemCard(it, act, around) }
+        Alerts(state, act, around)
         Entrance(state, now, act, onShare)
 
         Section("Who can join") {
@@ -73,12 +72,12 @@ fun HomeScreen(state: DoorState, now: Now, makers: Makers, act: Act, around: Aro
             }
         }
 
-        if (state.on || connected.isNotEmpty()) Section("Connected") {
+        if (state.on) Section("Connected") {
             if (connected.isEmpty()) Text("Nobody yet. Show the QR code to let someone join.", Modifier.padding(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             connected.forEachIndexed { i, d ->
                 if (i > 0) HorizontalDivider(Modifier.padding(start = 74.dp, end = 18.dp))
                 val timeLeft = d.left
-                DeviceRow(d, makers, d.refusedBecause(now) ?: (time(d.usedSession) + if (timeLeft != null) ", ${left(timeLeft)} left" else ""), refused = d.refusal(now) != null) { onDevice(d.mac) }
+                DeviceRow(d, makers, state.note(d, now) ?: (time(d.usedSession) + if (timeLeft != null) ", ${left(timeLeft)} left" else ""), refused = d.refusal(now) != null) { onDevice(d.mac) }
             }
         }
 
@@ -89,12 +88,12 @@ fun HomeScreen(state: DoorState, now: Now, makers: Makers, act: Act, around: Aro
             }
         }
 
-        if (known.isNotEmpty()) Section("Allowed, not here now") {
+        if (known.isNotEmpty()) Section("Not here now") {
             var all by rememberSaveable { mutableStateOf(false) }
             Column(Modifier.animateContentSize()) {
                 known.take(if (all) known.size else 3).forEachIndexed { i, d ->
                     if (i > 0) HorizontalDivider(Modifier.padding(start = 74.dp, end = 18.dp))
-                    DeviceRow(d, makers, listOfNotNull(d.sessionLimit?.let { "${minutes(it)} a session" }, d.dayLimit?.let { "${minutes(it)} a day" }).joinToString().ifEmpty { "No limit" }) { onDevice(d.mac) }
+                    DeviceRow(d, makers, listOfNotNull("Allowed".takeIf { d.standing == Standing.Allowed }, d.sessionLimit?.let { "${minutes(it)} a session" }, d.dayLimit?.let { "${minutes(it)} a day" }).joinToString().ifEmpty { lastHere(d, now) }) { onDevice(d.mac) }
                 }
                 if (known.size > 3 && !all) TextButton({ all = true }, Modifier.padding(horizontal = 8.dp)) { Text("Show all ${known.size}") }
             }
@@ -121,7 +120,7 @@ private fun Entrance(state: DoorState, now: Now, act: Act, onShare: () -> Unit) 
                 Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium,
             )
             Text(
-                if (state.on) state.setup?.name ?: "" else if (state.link == Link.Ready) "Tap the door to open it" else "",
+                if (state.on) state.setup?.name ?: "" else if (state.link == Link.Ready) "Tap the door to open it" else if (state.link != Link.Checking && state.power == Power.Unknown) "Can't see the hotspot without Shizuku" else "",
                 style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             if (state.on) {
@@ -151,6 +150,7 @@ private fun TimerPanel(state: DoorState, now: Now, act: Act) {
             val text = when {
                 ends != null && state.link != Link.Ready -> "Timer waits for Shizuku"
                 ends != null -> "Switches off in ${left((ends - now.elapsed).coerceAtLeast(0))}"
+                state.on -> "No timer"
                 state.prefs.timer != null -> "Switches off after ${minutes(state.prefs.timer)}"
                 else -> "No timer"
             }
@@ -158,7 +158,7 @@ private fun TimerPanel(state: DoorState, now: Now, act: Act) {
             if (ends != null && state.link == Link.Ready) TextButton({ act { moreSession(15) } }) { Text("+15 min") }
             Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (open) MinuteChoices(state.prefs.timer, "No timer", listOf(30, 60, 120), { m -> act { timer(m) } }, Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp))
+        if (open) MinuteChoices(state.prefs.timer.takeIf { !state.on || ends != null }, "No timer", listOf(30, 60, 120), { m -> act { timer(m) } }, Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp))
     }
 }
 
@@ -203,6 +203,13 @@ private fun DeviceRow(d: Device, makers: Makers, note: String, refused: Boolean 
     }
 }
 
+/** What's wrong, at the top of every screen that covers the door. */
+@Composable
+fun Alerts(state: DoorState, act: Act, around: Around) {
+    if (state.link !in setOf(Link.Ready, Link.Checking)) ShizukuCard(state.link, state.problem == Problem.CantControl, around)
+    state.problem?.takeIf { it != Problem.CantControl }?.let { ProblemCard(it, act, around) }
+}
+
 @Composable
 private fun ShizukuCard(link: Link, urgent: Boolean, around: Around) = Panel(Modifier.padding(bottom = 20.dp), MaterialTheme.colorScheme.tertiaryContainer) {
     Column(Modifier.padding(18.dp)) {
@@ -226,10 +233,11 @@ private fun ProblemCard(p: Problem, act: Act, around: Around) = Panel(Modifier.p
             when (p) {
                 Problem.NeedsRestart -> Button({ act { restart() } }, colors = colors) { Text("Restart hotspot") }
                 Problem.StartRefused -> Button(around.openShizuku, colors = colors) { Text("Open Shizuku") }
-                Problem.Unfamiliar -> Button(around.shareReport, colors = colors) { Text("Share report") }
+                Problem.NotOnWatch -> Button(around.stayAwake, colors = colors) { Text("Let it work") }
+                Problem.Unfamiliar, Problem.ListsNotSaved -> Button(around.shareReport, colors = colors) { Text("Share report") }
                 else -> Unit
             }
-            if (p != Problem.Unfamiliar) TextButton({ act { dismissProblem() } }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer)) { Text("Dismiss") }
+            TextButton({ act { dismissProblem() } }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer)) { Text("Dismiss") }
         }
     }
 }

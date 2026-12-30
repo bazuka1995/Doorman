@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -25,9 +26,11 @@ class WatchService : Service() {
         try {
             ServiceCompat.startForeground(this, Notices.WATCH_ID, app.notices.watch(app.keeper.state.value), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         } catch (e: Exception) {
-            Log.add("not on watch: ${e.javaClass.simpleName}")
+            refused(this, e)
             stopSelf(); return START_NOT_STICKY
         }
+        app.keeper.onWatch(true)
+        refusals = 0
         if (running == null) {
             running = this
             scope.launch {
@@ -35,8 +38,9 @@ class WatchService : Service() {
                 app.keeper.state.map { app.notices.watchKey(it) }.distinctUntilChanged().collect { app.notices.show(Notices.WATCH_ID, app.notices.watch(app.keeper.state.value)) }
             }
         }
-        // Started again by Android after a crash: the keeper decides anew once it knows whether the hotspot is on.
-        if (intent != null && !app.watching) stopSelf()
+        // Started again by Android after a crash: the keeper decides anew, if it can find out whether the hotspot is on.
+        if (intent == null) scope.launch { delay(30_000); if (!app.watching && !app.keeper.state.value.prefs.alwaysOnWatch) stopSelf() }
+        else if (!app.watching) stopSelf()
         return START_STICKY
     }
 
@@ -47,12 +51,20 @@ class WatchService : Service() {
     }
 
     companion object {
-        private var running: WatchService? = null
+        @Volatile private var running: WatchService? = null
+        @Volatile private var refusals = 0
+        val isRunning get() = running != null
+
+        /** Android only lets an app begin to stay awake when it was just used. Tried again whenever something happens. */
+        private fun refused(context: Context, e: Throwable) {
+            if (refusals++ == 0) Log.add("not on watch: ${e.brief()}")
+            context.app.keeper.onWatch(false)
+        }
 
         fun start(context: Context) {
             if (running != null) return
             runCatching { ContextCompat.startForegroundService(context, Intent(context, WatchService::class.java)) }
-                .onFailure { Log.add("not on watch: ${it.javaClass.simpleName}") }
+                .onFailure { refused(context, it) }
         }
 
         fun stop() { running?.stopSelf() }

@@ -22,6 +22,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+/** A refused device is normally gone within a second or two. */
+private const val LEAVE_WITHIN = 6_000L
+
 /** How things stand with Shizuku. */
 enum class Link { Checking, NotInstalled, NotRunning, NotAllowed, Ready }
 
@@ -34,8 +37,18 @@ enum class Problem {
     CantControl,
     /** Shizuku is ready, but Android's hotspot isn't as Doorman expects. */
     Unfamiliar,
-    CantStart, StartRefused, NotSupported, CantStop, NotSaved, Full,
+    CantStart, StartRefused, NotSupported, CantStop,
+
+    /** Android refused the hotspot's settings, or the lists of who may join. */
+    NotSaved, ListsNotSaved,
+    Full,
+
+    /** Android doesn't let Doorman stay awake, so it misses who comes and goes. */
+    NotOnWatch,
 }
+
+/** Something to say once, for a few seconds. [at] is when, on the clock that keeps running. */
+data class Said(val text: String, val at: Long)
 
 data class DoorState(
     val link: Link = Link.Checking,
@@ -48,6 +61,7 @@ data class DoorState(
     val book: Book = Book(),
     val prefs: Prefs = Prefs(),
     val problem: Problem? = null,
+    val said: Said? = null,
 ) {
     val on get() = power == Power.On
     val connected: List<Device> get() = book.present.mapNotNull { book.devices[it] }
@@ -79,7 +93,10 @@ class Keeper(
     private val scope: CoroutineScope,
     private val outside: Outside,
 ) {
-    private val _state = MutableStateFlow(store.load().let { DoorState(book = it.book, prefs = it.prefs) })
+    private val _state = MutableStateFlow(store.load().let { s ->
+        // Who was here before the phone restarted isn't here now.
+        DoorState(book = if (s.book.tick?.boot == clock().boot) s.book else s.book.copy(present = emptySet()), prefs = s.prefs)
+    })
     val state: StateFlow<DoorState> = _state.asStateFlow()
 
     private var book: Book
@@ -93,15 +110,29 @@ class Keeper(
     private var deadline: Job? = null
     private var check: Job? = null
     private var standDown: Job? = null
+    private var retry: Job? = null
     /** The first look after the app was started: devices only get the time in between if they're still there. */
     private var resumed = true
     private var toldFull = 0L
+    /** The problem is that connecting failed, so that only connecting well ends it. */
+    private var cantConnect = false
+    /** When a restart was given up on, as the hotspot took too long to stop. If it still does, it's started again. */
+    private var restartAsked: Long? = null
+    /** Refused devices that are still connected, and since when they should have left. */
+    private var leaving = mapOf<String, Long>()
+    private var dismissed = setOf<String>()
 
     /** Runs [work] in turn. What goes wrong is written down, and never stops the next. */
     private fun turn(work: suspend () -> Unit) = scope.launch {
         try { work() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) {
-            Log.add("failed: ${e.javaClass.simpleName}: ${e.message?.take(160)}")
+            failed(e)
         }
+    }
+
+    /** Never silent: a tap that does nothing is the one thing nobody can report. If Shizuku just died, its own message follows. */
+    private fun failed(e: Throwable, problem: Problem = Problem.Unfamiliar) {
+        Log.add("failed: ${e.brief()}")
+        if (_state.value.link == Link.Ready) problem(problem)
     }
 
     // What happens
@@ -114,12 +145,18 @@ class Keeper(
             hotspot.connect(::onEvent)
             if (!prefs.imported) importLists()
             _state.update { it.copy(setup = hotspot.setup()) }
-            if (_state.value.problem in setOf(Problem.CantControl, Problem.Unfamiliar)) problem(null)
+            if (_state.value.problem == Problem.CantControl || (cantConnect && _state.value.problem == Problem.Unfamiliar)) problem(null)
+            cantConnect = false
+            // Android says what the phone can do right after connecting. Without that no list is ever written.
+            if (was != link) turn {
+                delay(8_000)
+                if (_state.value.link == Link.Ready && _state.value.abilities == null) { Log.add("never heard what the hotspot can do"); problem(Problem.Unfamiliar) }
+            }
         } catch (e: Throwable) {
-            Log.add("can't reach the hotspot: $e")
-            problem(Problem.Unfamiliar)
+            cantConnect = true
+            failed(e)
             return@turn
-        }
+        } else if (_state.value.problem == Problem.Unfamiliar) problem(null)
         settle()
     }
 
@@ -129,6 +166,7 @@ class Keeper(
                 is HotspotEvent.PowerIs -> onPower(event.power, event.failure)
                 is HotspotEvent.Present -> {
                     Log.add("connected: ${event.macs.map { it.tail() }}")
+                    if (_state.value.problem == Problem.Full && !event.macs.containsAll(book.present)) problem(null)
                     book = book.tick(clock(), event.macs, resumed)
                     resumed = false
                     event.macs.forEach(outside::stopAsking)
@@ -160,30 +198,43 @@ class Keeper(
         Log.add("hotspot: $power${failure?.let { " ($it)" } ?: ""}")
         _state.update { it.copy(power = power) }
         val now = clock()
+        // Doorman was away, and this session is an old one: its timer mustn't end a hotspot that was only just switched on.
+        val old = book.session
+        val away = resumed && book.tick.let { it == null || it.boot != now.boot || now.elapsed - it.elapsed > RESTART_GRACE }
+        if (away && old != null && (power != Power.On || old.ends?.let { it <= now.elapsed } == true)) book = book.copy(session = null)
         when (power) {
             Power.On -> {
                 val before = book.session
                 book = book.hotspotOn(now)
-                if (book.session?.started != before?.started) book = book.timer(now, prefs.timer)
-                standDown?.cancel()
-                outside.watch(true)
-                if (_state.value.problem !in setOf(Problem.Full, Problem.CantControl)) problem(null)
+                val ends = book.session?.ends
+                if (book.session?.started != before?.started || (before?.wentOff != null && (ends == null || ends <= now.elapsed))) book = book.timer(now, prefs.timer)
+                restartAsked = null
+                if (_state.value.problem in setOf(Problem.CantStart, Problem.StartRefused, Problem.NotSupported, Problem.CantStop, Problem.NeedsRestart)) problem(null)
                 // Android's own settings write to the same place.
                 if (_state.value.link == Link.Ready) runCatching { hotspot.setup() }.onSuccess { s -> _state.update { it.copy(setup = s) } }
             }
             Power.Off, Power.Failed -> {
                 book = (if (resumed) book.tick(now, emptySet(), resumed = true) else book).hotspotOff(now)
                 resumed = false
-                check?.cancel()
-                if (_state.value.problem != Problem.CantStart) problem(null)
-                standDown?.cancel()
-                // It may only be restarting, and Android doesn't let a stopped service start again just like that.
-                standDown = turn { delay(20_000); if (!_state.value.on) outside.watch(prefs.alwaysOnWatch) }
+                stopAskingAll()
+                if (_state.value.problem in setOf(Problem.CantStop, Problem.NeedsRestart, Problem.Full, Problem.CantControl, Problem.NotOnWatch)) problem(null)
+                standDown()
+                val asked = restartAsked
+                restartAsked = null
+                if (asked != null && now.elapsed - asked < RESTART_GRACE && !_state.value.busy) turnOn()
             }
             else -> Unit
         }
         settle()
     }
+
+    /** Not at once: it may only be restarting, and Android doesn't let a stopped service start again just like that. */
+    private fun standDown() {
+        standDown?.cancel()
+        standDown = turn { delay(20_000); if (!_state.value.on && !_state.value.busy) outside.watch(prefs.alwaysOnWatch) }
+    }
+
+    private fun stopAskingAll() = book.devices.values.forEach { if (it.standing == Standing.New && it.askedAt > 0) outside.stopAsking(it.mac) }
 
     private fun onTurnedAway(event: HotspotEvent.TurnedAway) {
         val now = clock()
@@ -209,14 +260,18 @@ class Keeper(
         Log.add("found ${lists.allowed.size} allowed, ${lists.blocked.size} blocked, allowed only: ${lists.allowedOnly}")
     }
 
-    /** Makes Android's lists, the alarm and the file follow the book. */
+    /** Makes Android's lists, the alarm and the file follow the book. Each goes on if another fails. */
     private fun settle() {
         val now = clock()
         book = counted(now)
         val ready = _state.value.link == Link.Ready
-        if (ready && prefs.imported && _state.value.abilities?.canRefuse == true) writeLists(now)
-        if (!ready && _state.value.on && (book.allowedOnly || book.devices.values.any { it.chosen }) && _state.value.link != Link.Checking) problem(Problem.CantControl)
-        if (ready && book.timeIsUp(now) && !_state.value.busy) { Log.add("timer: time is up"); turnOff() }
+        if (ready && prefs.imported && _state.value.abilities?.canRefuse == true) {
+            if (writeLists(now)) lookWhoLeft(now)
+        }
+        val matters = book.allowedOnly || book.session?.ends != null || book.devices.values.any { it.chosen }
+        if (!ready && _state.value.on && matters && _state.value.link != Link.Checking) problem(Problem.CantControl)
+        if (_state.value.on) outside.watch(true) // again, if Android refused it before
+        if (ready && _state.value.on && book.timeIsUp(now) && !_state.value.busy) { Log.add("timer: time is up"); turnOff() }
         schedule(now, ready)
         save()
     }
@@ -224,24 +279,28 @@ class Keeper(
     /** Not before the first look at who's there, or devices that left while the app was away would get that time too. */
     private fun counted(now: Now) = if (resumed) book else book.tick(now)
 
-    private fun writeLists(now: Now) {
+    private fun writeLists(now: Now): Boolean {
         val want = book.lists(now)
-        if (hotspot.lists() != want) {
-            val ok = hotspot.write(want)
+        val ok = try { hotspot.lists() == want || hotspot.write(want).also { ok ->
             Log.add("lists: ${want.allowed.size} allowed, ${want.blocked.size} blocked, allowed only: ${want.allowedOnly}${if (ok) "" else ", not saved"}")
-            if (!ok) problem(Problem.NotSaved)
+        } } catch (e: Throwable) { Log.add("lists failed: ${e.brief()}"); false }
+        if (!ok) problem(Problem.ListsNotSaved) else if (_state.value.problem == Problem.ListsNotSaved) problem(null)
+        return ok
+    }
+
+    /** Saved isn't the same as done. Whoever is refused gets [LEAVE_WITHIN] to be gone. */
+    private fun lookWhoLeft(now: Now) {
+        val stay = if (_state.value.on) unwelcome(now) else emptySet()
+        leaving = stay.associateWith { leaving[it] ?: now.elapsed }
+        dismissed = dismissed intersect stay
+        check?.cancel()
+        val (late, soon) = leaving.entries.partition { now.elapsed - it.value >= LEAVE_WITHIN }
+        if (late.isEmpty() && _state.value.problem == Problem.NeedsRestart) problem(null)
+        if (!_state.value.busy && late.any { it.key !in dismissed } && _state.value.problem != Problem.NeedsRestart) {
+            Log.add("still connected: ${late.map { it.key.tail() }}")
+            problem(Problem.NeedsRestart)
         }
-        // Saved isn't the same as done: look whether they really left.
-        if (_state.value.on && unwelcome(now).isNotEmpty() && check?.isActive != true) {
-            check = turn {
-                delay(6_000)
-                val still = unwelcome(clock())
-                if (_state.value.on && !_state.value.busy && still.isNotEmpty()) {
-                    Log.add("still connected: ${still.map { it.tail() }}")
-                    problem(Problem.NeedsRestart)
-                } else if (_state.value.problem == Problem.NeedsRestart) problem(null)
-            }
-        }
+        soon.minOfOrNull { it.value }?.let { check = turn { delay(it + LEAVE_WITHIN - now.elapsed); settle() } }
     }
 
     private fun unwelcome(now: Now): Set<String> = book.lists(now).let { l ->
@@ -259,7 +318,11 @@ class Keeper(
 
     private fun save() {
         val new = Saved(book, prefs)
-        if (new != saved) { runCatching { store.save(new) }.onFailure { Log.add("not written: $it") }; saved = new }
+        if (new == saved) return
+        try { store.save(new); saved = new } catch (e: Exception) {
+            Log.add("not written: ${e.brief()}")
+            if (retry?.isActive != true) retry = turn { delay(60_000); save() }
+        }
     }
 
     private fun problem(problem: Problem?) {
@@ -272,13 +335,21 @@ class Keeper(
 
     fun wake() = turn { settle() }
 
-    fun turnOn() = turn { if (!_state.value.on && !_state.value.busy && _state.value.link == Link.Ready) busy { start() } }
+    fun turnOn() = turn { on() }
+    fun turnOff() = turn { restartAsked = null; off() }
 
-    fun turnOff() = turn { if (!_state.value.busy && _state.value.link == Link.Ready) busy { halt() } }
+    /** Right after the app was started it takes Android a moment to say whether the hotspot is on. */
+    fun toggle() = turn {
+        withTimeoutOrNull(2_000) { state.first { it.power != Power.Unknown } }
+        restartAsked = null
+        if (_state.value.on || _state.value.power == Power.TurningOn) off() else on()
+    }
 
-    fun toggle() = turn { if (_state.value.on || _state.value.power == Power.TurningOn) turnOff() else turnOn() }
+    fun restart() = turn { if (_state.value.on && !_state.value.busy) busy { again() } }
 
-    fun restart() = turn { if (_state.value.on && !_state.value.busy) busy { if (halt()) start() } }
+    private suspend fun on() { if (!_state.value.on && !_state.value.busy && _state.value.link == Link.Ready) busy { start() } }
+    private suspend fun off() { if (!_state.value.busy && _state.value.link == Link.Ready) busy { halt() } }
+    private suspend fun again() { if (halt()) start() else restartAsked = clock().elapsed }
 
     private suspend fun busy(work: suspend () -> Unit) {
         _state.update { it.copy(busy = true) }
@@ -286,21 +357,28 @@ class Keeper(
     }
 
     private suspend fun start() {
-        problem(null)
-        when (hotspot.start()) {
-            StartResult.Started -> if (withTimeoutOrNull(10_000) { state.first { it.on } } == null) problem(Problem.CantStart)
+        // Now, as Android allows it right after a tap and maybe not once the hotspot is on.
+        outside.watch(true)
+        if (_state.value.problem != Problem.Unfamiliar) problem(null)
+        val result = try { hotspot.start() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { failed(e); standDown(); return }
+        when (result) {
+            StartResult.Started -> {
+                withTimeoutOrNull(10_000) { state.first { it.on || it.power == Power.Failed } }
+                if (!_state.value.on) problem(Problem.CantStart) else if (_state.value.problem == Problem.Unfamiliar && !cantConnect) problem(null)
+            }
             StartResult.Refused -> problem(Problem.StartRefused)
             StartResult.NotSupported -> problem(Problem.NotSupported)
             StartResult.Failed -> problem(Problem.CantStart)
         }
+        if (!_state.value.on) standDown()
     }
 
     private suspend fun halt(): Boolean {
-        hotspot.stop()
-        val off = withTimeoutOrNull(12_000) { state.first { it.power == Power.Off || it.power == Power.Failed } } != null
+        val asked = try { hotspot.stop(); true } catch (e: Throwable) { Log.add("stop failed: ${e.brief()}"); false }
+        val off = asked && withTimeoutOrNull(12_000) { state.first { it.power == Power.Off || it.power == Power.Failed } } != null
         if (!off) {
-            // Or the timer would try again every second.
-            book = book.timer(clock(), null)
+            // Or the timer would try again at once, for ever.
+            if (book.timeIsUp(clock())) book = book.timer(clock(), null)
             problem(Problem.CantStop)
         }
         return off
@@ -308,26 +386,30 @@ class Keeper(
 
     /** Everybody who's connected stays: they'd all be dropped otherwise. */
     fun allowedOnly(on: Boolean) = change { b ->
+        if (!on) stopAskingAll()
         if (!on) b.copy(allowedOnly = false)
         else b.present.fold(b.copy(allowedOnly = true)) { all, mac -> all.change(mac) { if (it.standing == Standing.New) it.copy(standing = Standing.Allowed) else it } }
     }
 
-    fun allow(mac: String) = change(mac) { it.copy(standing = Standing.Allowed, pausedUntil = null, quietUntil = 0) }
+    fun allow(mac: String) = letIn(mac) { it.copy(standing = Standing.Allowed, pausedUntil = null, quietUntil = 0) }
 
     fun block(mac: String) = change(mac) { it.copy(standing = Standing.Blocked, pausedUntil = null) }
 
     /** No longer blocked. With *Allowed only* it has to ask again; otherwise it can just come in. */
-    fun unblock(mac: String) = change(mac) { it.copy(standing = Standing.New, quietUntil = 0) }
+    fun unblock(mac: String) = letIn(mac) { it.copy(standing = Standing.New, quietUntil = 0) }
 
     /** [minutes] null: until it's ended by hand. */
     fun pause(mac: String, minutes: Int?) = change(mac) { it.copy(pausedUntil = minutes?.let { m -> clock().wall + m * 60_000L } ?: FOREVER) }
 
-    fun resume(mac: String) = change(mac) { it.copy(pausedUntil = null) }
+    fun resume(mac: String) = letIn(mac) { it.copy(pausedUntil = null) }
 
-    fun limits(mac: String, session: Int?, day: Int?) = change(mac) { it.copy(sessionLimit = session, dayLimit = day, extraSession = 0, extraToday = 0) }
+    fun limits(mac: String, session: Int?, day: Int?) = change(mac) {
+        // More time given on one limit stays when the other is changed.
+        it.copy(sessionLimit = session, dayLimit = day, extraSession = if (session == it.sessionLimit) it.extraSession else 0, extraToday = if (day == it.dayLimit) it.extraToday else 0)
+    }
 
     /** From now, also if it went over a while ago. */
-    fun moreTime(mac: String, minutes: Int) = change(mac) { d ->
+    fun moreTime(mac: String, minutes: Int) = letIn(mac) { d ->
         val more = minutes * 60_000L
         fun extra(left: Long?, now: Long) = if (left == null) now else now + more + (-left).coerceAtLeast(0)
         d.copy(extraSession = extra(d.sessionLeft, d.extraSession), extraToday = extra(d.dayLeft, d.extraToday))
@@ -335,10 +417,24 @@ class Keeper(
 
     fun rename(mac: String, name: String) = change(mac) { it.copy(name = name.trim().take(40).ifEmpty { null }) }
 
-    fun forget(mac: String) = turn { outside.stopAsking(mac); book = book.copy(devices = book.devices - mac); settle() }
+    fun forget(mac: String) = turn { outside.stopAsking(mac); applied { it.forget(setOf(mac)) } }
+
+    /** Whoever is connected keeps what Android said about it, as it only says so once. */
+    private fun Book.forget(macs: Set<String>) = copy(devices = devices - macs + devices.values.filter { it.mac in macs && it.mac in present }
+        .associate { it.mac to Device(it.mac, hostName = it.hostName, ip = it.ip, firstSeen = it.firstSeen, lastSeen = it.lastSeen) })
 
     /** The question was swiped away: no answer, but no asking again for a while either. */
     fun notNow(mac: String) = change(mac) { it.copy(quietUntil = clock().wall + 10 * 60_000) }
+
+    /** Android can't call a device back in, so somebody has to. */
+    private fun letIn(mac: String, change: (Device) -> Device) = turn {
+        outside.stopAsking(mac)
+        applied { it.change(mac, change) }
+        val s = _state.value
+        if (s.on && s.link == Link.Ready && s.problem != Problem.ListsNotSaved && mac !in s.book.present && s.book.devices[mac]?.refusal(clock()) == null) say("Now connect again on that device")
+    }
+
+    private fun say(text: String) = _state.update { it.copy(said = Said(text, clock().elapsed)) }
 
     private fun change(mac: String, change: (Device) -> Device) = turn { outside.stopAsking(mac); applied { it.change(mac, change) } }
     private fun change(change: (Book) -> Book) = turn { applied(change) }
@@ -349,7 +445,8 @@ class Keeper(
     /** Null for no timer. Also the time for sessions to come. */
     fun timer(minutes: Int?) = turn {
         prefs = prefs.copy(timer = minutes)
-        if (_state.value.on) book = book.timer(clock(), minutes)
+        // While it's off, the time starts once it's on.
+        book = book.timer(clock(), minutes.takeIf { _state.value.on })
         settle()
     }
 
@@ -365,25 +462,38 @@ class Keeper(
     fun saveSetup(new: Setup) = turn {
         if (_state.value.link != Link.Ready) return@turn
         val old = hotspot.setup()
-        val ok = new == old || hotspot.write(new)
+        val ok = try { new == old || hotspot.write(new) } catch (e: Throwable) { Log.add("settings failed: ${e.brief()}"); false }
         Log.add("settings: $new${if (ok) "" else ", not saved"}")
         _state.update { it.copy(setup = hotspot.setup()) }
-        if (!ok) problem(Problem.NotSaved)
-        else if (new.needsRestart(old) && _state.value.on && !_state.value.busy) busy { if (halt()) start() }
+        if (!ok) return@turn problem(Problem.NotSaved)
+        if (_state.value.problem == Problem.NotSaved || _state.value.problem == Problem.Full) problem(null)
+        if (new.needsRestart(old) && _state.value.on && !_state.value.busy) busy { again() } else say("Saved")
     }
 
     /** Reads the settings again, as they may have been changed elsewhere. */
     fun refresh() = turn { if (_state.value.link == Link.Ready) _state.update { it.copy(setup = hotspot.setup()) } }
 
-    /** Empties Android's lists and lets everybody in, so that the hotspot works as if Doorman was never there. */
+    /** Empties Android's lists and lets everybody in, so that the hotspot works as if Doorman was never there. Android first: once
+     *  Doorman has forgotten, nothing would show who's still refused. */
     fun handBack() = turn {
+        if (_state.value.link != Link.Ready) return@turn say("Start Shizuku first")
+        val nobody = Lists(false, emptySet(), emptySet())
+        val ok = try { hotspot.lists() == nobody || hotspot.write(nobody) } catch (e: Throwable) { Log.add("hand back failed: ${e.brief()}"); false }
+        Log.add("handed back: $ok")
+        if (!ok) return@turn problem(Problem.ListsNotSaved)
         book.devices.keys.forEach(outside::stopAsking)
-        book = book.copy(devices = emptyMap(), allowedOnly = false)
-        settle()
+        applied { it.forget(it.devices.keys).copy(allowedOnly = false) }
+        say("Done. You can remove Doorman now")
+    }
+
+    /** Android said no to staying awake, or did after all. */
+    fun onWatch(ok: Boolean) = turn {
+        if (!ok && _state.value.on && _state.value.problem == null) problem(Problem.NotOnWatch)
+        if (ok && _state.value.problem == Problem.NotOnWatch) problem(null)
     }
 
     fun alwaysOnWatch(on: Boolean) = turn { prefs = prefs.copy(alwaysOnWatch = on); save(); outside.watch(on || _state.value.on) }
     fun commands(on: Boolean) = turn { prefs = prefs.copy(commands = on); save() }
     fun changeToken() = turn { prefs = prefs.copy(token = newToken()); save() }
-    fun dismissProblem() = turn { problem(null) }
+    fun dismissProblem() = turn { if (_state.value.problem == Problem.NeedsRestart) dismissed = leaving.keys; problem(null) }
 }

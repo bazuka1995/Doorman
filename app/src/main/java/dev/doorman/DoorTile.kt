@@ -10,7 +10,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The hotspot in quick settings. */
 class DoorTile : TileService() {
@@ -40,7 +43,10 @@ class DoorTile : TileService() {
 
     override fun onClick() = unlockAndRun {
         app.scope.launch {
-            if (app.ready()) app.keeper.toggle() else open()
+            // In a new process Shizuku's answer is a moment away; after that, "not running" means it.
+            if (withTimeoutOrNull(1_500) { app.keeper.state.first { it.link == Link.Ready || it.link == Link.NotInstalled } }?.link == Link.Ready) app.keeper.toggle()
+            // If quick settings was closed by now, Android ignores the opening, so there's a notification too.
+            else { app.notices.needShizuku(); withContext(Dispatchers.Main) { runCatching { open() } } }
         }
     }
 

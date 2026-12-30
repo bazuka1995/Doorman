@@ -16,5 +16,12 @@ object Log {
     @Synchronized fun all(): List<String> = lines.toList()
 }
 
+/** What went wrong and where. The words only come along where they can't hold an address or a name. */
+fun Throwable.brief(): String {
+    val words = message?.takeIf { this is ReflectiveOperationException || this is LinkageError || this is SecurityException }?.take(160)
+    val at = stackTrace.firstOrNull { it.className.startsWith("dev.doorman") }?.let { " at ${it.fileName}:${it.lineNumber}" } ?: ""
+    return "${javaClass.simpleName}${words?.let { ": $it" } ?: ""}$at" + (cause?.takeIf { it !== this }?.let { ", as ${it.javaClass.simpleName}" } ?: "")
+}
+
 /** The end of an address: enough to tell two devices apart, not enough to know whose it is. */
 fun String.tail(): String = takeLast(5)

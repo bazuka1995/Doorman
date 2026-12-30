@@ -31,7 +31,7 @@ class ActionReceiver : BroadcastReceiver() {
             app.ready()
             val k = app.keeper
             when (intent.action) {
-                ALLOW -> if (mac != null) { k.allow(mac).join(); app.notices.allowed(mac) }
+                ALLOW -> if (mac != null) { k.allow(mac).join(); app.notices.allowed(mac, k.state.value) }
                 BLOCK -> if (mac != null) k.block(mac).join()
                 NOT_NOW -> if (mac != null) k.notNow(mac).join()
                 OFF -> k.turnOff().join()
@@ -50,6 +50,7 @@ class ActionReceiver : BroadcastReceiver() {
 /** After a restart of the phone or an update. Making the app is most of it: the keeper looks around by itself. */
 class RestartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         val app = context.app
         if (app.keeper.state.value.prefs.alwaysOnWatch) app.watch(true)
         during(app) { app.ready() }
@@ -89,7 +90,11 @@ class CommandReceiver : BroadcastReceiver() {
         }.getOrNull()
         Log.add("command: ${c ?: "ignored"}")
         if (c == null) return
-        during(app) { app.ready(); app.keeper.run(c).join() }
+        during(app) {
+            // Who can join and the timer are kept for later; switching now or never.
+            if (!app.ready() && (c == Command.On || c == Command.Off || c == Command.Toggle)) { Log.add("not done: Shizuku isn't ready"); app.notices.needShizuku() }
+            else app.keeper.run(c).join()
+        }
     }
 
     companion object { const val ACTION = "dev.doorman.COMMAND" }

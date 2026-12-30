@@ -18,15 +18,16 @@ import dev.doorman.DoorState
 import dev.doorman.Link
 
 @Composable
-fun SettingsScreen(state: DoorState, act: Act, around: Around, modifier: Modifier = Modifier, titled: Boolean = true) {
+fun SettingsScreen(state: DoorState, act: Act, around: Around, modifier: Modifier = Modifier, titled: Boolean = true, alerts: @Composable () -> Unit = {}) {
     var handing by rememberSaveable { mutableStateOf(false) }
     var reading by rememberSaveable { mutableStateOf(false) }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 32.dp)) {
+        alerts()
         if (titled) Text("Settings", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
 
         Section("On watch") {
-            if (!around.mayNotify) TapRow("Allow notifications", "Without them, nobody is asked about when they want to join.", MaterialTheme.colorScheme.error, around.notifications)
-            if (!around.awake) TapRow("Let Doorman work while the phone sleeps", "Otherwise Android may stop it, and limits run over.", MaterialTheme.colorScheme.error, around.stayAwake)
+            if (!around.mayNotify) TapRow("Allow notifications", "Without them, nobody is asked about when they want to join.", MaterialTheme.colorScheme.error, onClick = around.notifications)
+            if (!around.awake) TapRow("Let Doorman work while the phone sleeps", "Otherwise Android may stop it, and limits run over.", MaterialTheme.colorScheme.error, onClick = around.stayAwake)
             SwitchRow(
                 "Always on watch", "Doorman watches whenever it, its tile or Tasker switches the hotspot on. Turn this on if you also use Android's own switch. A quiet notification then always shows.",
                 state.prefs.alwaysOnWatch, { on -> act { alwaysOnWatch(on) } },
@@ -35,6 +36,7 @@ fun SettingsScreen(state: DoorState, act: Act, around: Around, modifier: Modifie
 
         Section("Tasker") {
             SwitchRow("Take commands", "From Tasker, or another app that knows the token.", state.prefs.commands, { on -> act { commands(on) } })
+            if (state.prefs.commands && !around.awake) TapRow("Let Doorman work while the phone sleeps", "Tasker needs this: otherwise Android doesn't let Doorman stay awake for the hotspot it switched on.", MaterialTheme.colorScheme.error, onClick = around.stayAwake)
             if (state.prefs.commands) Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("In Tasker, use Send Intent with target Broadcast Receiver, and:", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 SelectionContainer {
@@ -58,7 +60,8 @@ fun SettingsScreen(state: DoorState, act: Act, around: Around, modifier: Modifie
         }
 
         Section("Before you remove Doorman") {
-            TapRow("Hand back to Android", "Forgets every device and lets everyone in. Otherwise blocked devices stay blocked, and Allowed only stays on, with nothing to show why.", MaterialTheme.colorScheme.error) { handing = true }
+            TapRow("Hand back to Android", "Forgets every device and lets everyone in. Otherwise blocked devices stay blocked, and Allowed only stays on, with nothing to show why." + if (state.link != Link.Ready) " Start Shizuku first." else "",
+                if (state.link == Link.Ready) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, enabled = state.link == Link.Ready) { handing = true }
         }
         TextButton({ reading = true }, Modifier.padding(top = 16.dp)) { Text("Licences") }
         Text("Doorman ${BuildConfig.VERSION_NAME}", Modifier.padding(top = 4.dp, start = 12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

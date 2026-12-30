@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.os.IBinder
 import dev.doorman.Link
 import dev.doorman.Log
+import dev.doorman.brief
+import org.lsposed.hiddenapibypass.HiddenApiBypass
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuBinderWrapper
 import rikka.shizuku.SystemServiceHelper
@@ -42,7 +44,7 @@ class ShizukuLink(private val context: Context) : LinkSource {
             Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED -> Link.NotAllowed
             else -> Link.Ready
         }
-    }.getOrElse { Log.add("Shizuku: $it"); Link.NotRunning }
+    }.getOrElse { Log.add("Shizuku: ${it.brief()}"); Link.NotRunning }
 
     private fun installed() = runCatching { context.packageManager.getPackageInfo(SHIZUKU, 0) }.isSuccess
 
@@ -55,6 +57,12 @@ class ShizukuLink(private val context: Context) : LinkSource {
     override fun describe() = runCatching {
         if (Shizuku.pingBinder()) "version ${Shizuku.getVersion()}, runs as ${Shizuku.getUid()}" else "not running"
     }.getOrElse { it.toString() } + runCatching { ", app " + context.packageManager.getPackageInfo(SHIZUKU, 0).versionName }.getOrDefault("")
+}
+
+/** Lets Doorman use the parts of Android's network code that are hidden from apps. If it fails, the first call that needs one says so on screen. */
+fun openHidden() {
+    runCatching { HiddenApiBypass.addHiddenApiExemptions("Landroid/net/") }
+        .onSuccess { if (!it) Log.add("hidden parts: not opened") }.onFailure { Log.add("hidden parts: ${it.brief()}") }
 }
 
 /** One of Android's own services, called as Shizuku. */

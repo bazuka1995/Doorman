@@ -9,6 +9,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
+import dev.doorman.hotspot.Power
 import dev.doorman.rules.Device
 
 /** All notifications. Each kind has a channel of its own, so that one can be silenced without the others. */
@@ -34,13 +35,14 @@ class Notices(private val context: Context) {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    fun watchKey(s: DoorState): List<Any?> = listOf(s.power, s.connected.size, s.book.allowedOnly, s.book.session?.ends, s.problem, s.link)
+    fun watchKey(s: DoorState): List<Any?> = listOf(s.power, s.busy, s.connected.size, s.book.allowedOnly, s.book.session?.ends, s.problem, s.link)
 
     fun watch(s: DoorState): Notification = make("watch").apply {
         setOngoing(true); setOnlyAlertOnce(true); setSilent(true)
         val n = s.connected.size
         if (!s.on) {
-            setContentTitle("On watch"); setContentText("The hotspot is off")
+            setContentTitle("On watch")
+            setContentText(if (s.power == Power.Unknown && s.link != Link.Ready) "Start Shizuku so Doorman can see the hotspot" else if (s.busy || s.power == Power.TurningOn) "Switching the hotspot on" else "The hotspot is off")
             return@apply
         }
         setContentTitle(when (n) { 0 -> "Hotspot on, nobody connected"; 1 -> "Hotspot on, 1 device"; else -> "Hotspot on, $n devices" })
@@ -75,7 +77,12 @@ class Notices(private val context: Context) {
     }
 
     /** Android can't call a device back in: it has to try again itself. */
-    fun allowed(mac: String) = show(ASK_ID, make("watch").setContentTitle("Allowed").setContentText("Now connect again on that device")
+    fun allowed(mac: String, s: DoorState) = show(ASK_ID, make("watch").setContentTitle("Allowed").setContentText(when {
+        s.link != Link.Ready -> "Start Shizuku first. Until then it's still turned away"
+        s.problem == Problem.ListsNotSaved -> "But Android didn't take the change. Open Doorman"
+        s.on -> "Now connect again on that device"
+        else -> "It can join next time the hotspot is on"
+    })
         .setAutoCancel(true).setTimeoutAfter(20_000).build(), mac)
 
     fun stopAsking(mac: String) = manager.cancel(mac, ASK_ID)
@@ -89,7 +96,13 @@ class Notices(private val context: Context) {
             .build())
     }
 
+    /** Something outside the app asked for the hotspot, and nothing would happen without a word. */
+    fun needShizuku() = show(SHIZUKU_ID, make("problem").setContentTitle("The hotspot wasn't switched").setContentText("Shizuku isn't running. Tap to see what to do")
+        .setAutoCancel(true).build())
+    fun shizukuIsBack() = manager.cancel(SHIZUKU_ID)
+
     companion object {
+        const val SHIZUKU_ID = 4
         const val WATCH_ID = 1
         const val ASK_ID = 2
         const val PROBLEM_ID = 3
@@ -104,18 +117,22 @@ val Problem.title get() = when (this) {
     Problem.StartRefused -> "Android refused to start the hotspot"
     Problem.NotSupported -> "The hotspot isn't available"
     Problem.CantStop -> "The hotspot didn't switch off"
-    Problem.NotSaved -> "Android didn't accept that"
+    Problem.NotSaved -> "Android didn't accept those settings"
+    Problem.ListsNotSaved -> "Android didn't take that change"
+    Problem.NotOnWatch -> "Doorman can't stay awake"
     Problem.Full -> "The hotspot is full"
 }
 
 val Problem.text get() = when (this) {
     Problem.NeedsRestart -> "The hotspot's settings were changed, so it won't refuse anyone until it restarts. That disconnects everybody for a moment."
-    Problem.CantControl -> "Shizuku has stopped. Blocked devices stay blocked, but limits and the timer do nothing until you start Shizuku again."
+    Problem.CantControl -> "Shizuku has stopped. Devices that were blocked, paused or out of time stay out. Limits, the timer and anything you change now wait until you start Shizuku again."
     Problem.Unfamiliar -> "Something in Android is different from what Doorman expects. Share the report in Settings, so it can be fixed."
     Problem.CantStart -> "Try once more. If Wi-Fi or Bluetooth is busy, or the band isn't allowed where you are, choose 2.4 GHz."
     Problem.StartRefused -> "Open Shizuku and check that Doorman is still allowed."
     Problem.NotSupported -> "Your carrier or the phone's settings don't allow a hotspot right now."
     Problem.CantStop -> "Switch it off in Android's settings."
     Problem.NotSaved -> "The hotspot's settings are as they were."
+    Problem.ListsNotSaved -> "Who can join is still as it was before. Doorman tries again at the next change. If this stays, share the report in Settings."
+    Problem.NotOnWatch -> "Android may stop it while the phone sleeps, and then nobody is asked and limits run over. In Doorman's Settings, let it work while the phone sleeps."
     Problem.Full -> "A device couldn't join. Raise the most devices at once, or disconnect one."
 }
