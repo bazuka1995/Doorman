@@ -95,7 +95,7 @@ class Keeper(
 ) {
     private val _state = MutableStateFlow(store.load().let { s ->
         // Who was here before the phone restarted isn't here now.
-        DoorState(book = if (s.book.tick?.boot == clock().boot) s.book else s.book.copy(present = emptySet()), prefs = s.prefs)
+        DoorState(book = if (s.book.tick?.boot == clock().boot) s.book else s.book.nobodyHere(), prefs = s.prefs)
     })
     val state: StateFlow<DoorState> = _state.asStateFlow()
 
@@ -205,7 +205,7 @@ class Keeper(
         // in between count for anyone. If the time was up only just now, it's the timer's own alarm that started Doorman.
         val old = book.session
         val away = resumed && book.tick.let { it == null || it.boot != now.boot || now.elapsed - it.elapsed > RESTART_GRACE }
-        if (away && old != null && (power != Power.On || old.ends?.let { now.elapsed - it > RESTART_GRACE } == true)) book = book.copy(session = null, present = emptySet(), tick = null)
+        if (away && old != null && (power != Power.On || old.ends?.let { now.elapsed - it > RESTART_GRACE } == true)) book = book.nobodyHere().copy(session = null, tick = null)
         when (power) {
             Power.On -> {
                 val before = book.session
@@ -317,7 +317,9 @@ class Keeper(
         outside.wakeAt(at)
         deadline?.cancel()
         // The alarm is for a sleeping phone; this is on time when it's awake.
-        if (at != null) deadline = turn { delay((at - now.elapsed).coerceAtLeast(1_000)); settle() }
+        // And written down now and then: if the phone goes off, that's when they were last here.
+        val look = if (_state.value.on && book.present.isNotEmpty()) now.elapsed + 10 * 60_000 else null
+        listOfNotNull(at, look).minOrNull()?.let { next -> deadline = turn { delay((next - now.elapsed).coerceAtLeast(1_000)); settle() } }
     }
 
     private fun save() {
@@ -396,14 +398,22 @@ class Keeper(
     fun allowedOnly(on: Boolean) = change { b ->
         if (!on) stopAskingAll()
         if (!on) b.copy(allowedOnly = false, allowWhoIsHere = false)
+        else if (b.allowedOnly) b // Nothing is switched: a guest whose time is over mustn't be let in for good.
         else b.copy(allowedOnly = true, allowWhoIsHere = b.allowWhoIsHere || (resumed && !b.allowedOnly)).welcome(b.present)
     }
 
     private fun Book.welcome(macs: Set<String>) = macs.fold(this) { all, mac -> all.change(mac) { if (it.standing == Standing.New) it.copy(standing = Standing.Allowed) else it } }
 
-    fun allow(mac: String) = letIn(mac) { it.copy(standing = Standing.Allowed, pausedUntil = null, quietUntil = 0) }
+    fun allow(mac: String) = letIn(mac) { it.copy(standing = Standing.Allowed, pausedUntil = null, quietUntil = 0, guestUntil = null) }
 
-    fun block(mac: String) = change(mac) { it.copy(standing = Standing.Blocked, pausedUntil = null) }
+    /** Allowed for [minutes], or that much longer if it's a guest already. Someone who's always allowed stays so. */
+    fun guest(mac: String, minutes: Int) = letIn(mac) { d ->
+        val now = clock()
+        if (d.allowed(now) && d.guestUntil == null) d.copy(pausedUntil = null)
+        else d.copy(standing = Standing.Allowed, pausedUntil = null, quietUntil = 0, guestUntil = now.wall + (d.guestLeft(now) ?: 0) + minutes * 60_000L)
+    }
+
+    fun block(mac: String) = change(mac) { it.copy(standing = Standing.Blocked, pausedUntil = null, guestUntil = null) }
 
     /** No longer blocked. With *Allowed only* it has to ask again; otherwise it can just come in. */
     fun unblock(mac: String) = letIn(mac) { it.copy(standing = Standing.New, quietUntil = 0) }
@@ -430,8 +440,11 @@ class Keeper(
     fun forget(mac: String) = turn { outside.stopAsking(mac); applied { it.forget(setOf(mac)) } }
 
     /** Whoever is connected keeps what Android said about it, as it only says so once. */
-    private fun Book.forget(macs: Set<String>) = copy(devices = devices - macs + devices.values.filter { it.mac in macs && it.mac in present }
+    private fun Book.forget(macs: Set<String>) = copy(visits = visits.filter { it.mac !in macs || it.to == null }, devices = devices - macs + devices.values.filter { it.mac in macs && it.mac in present }
         .associate { it.mac to Device(it.mac, hostName = it.hostName, ip = it.ip, firstSeen = it.firstSeen, lastSeen = it.lastSeen) })
+
+    /** Who was here before. Those who are here now stay in it. */
+    fun clearHistory() = change { b -> b.copy(visits = b.visits.filter { it.to == null }) }
 
     /** The question was swiped away: no answer, but no asking again for a while either. */
     fun notNow(mac: String) = change(mac) { it.copy(quietUntil = clock().wall + 10 * 60_000) }

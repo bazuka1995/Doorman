@@ -1,6 +1,22 @@
 package dev.doorman
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import org.junit.Assert.assertNull
+import dev.doorman.island.islandPayload
+import dev.doorman.island.islandLine
+import dev.doorman.island.IslandPage
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import android.view.WindowInsets
@@ -92,6 +108,83 @@ class ScreenshotTest {
     @Test fun stopped() = long("stopped", on.copy(link = Link.NotRunning, problem = Problem.CantControl))
     @Test fun restart() = long("needs-restart", on.copy(problem = Problem.NeedsRestart), dark = true)
     @Test fun nobody() = long("nobody", on.copy(book = Book(), prefs = Prefs()))
+
+    private val guest = phone.copy(standing = Standing.Allowed, guestUntil = now.wall + 43 * MIN)
+    private val past = on.copy(book = on.book.with(guest).copy(visits = listOf(
+        Visit(tablet.mac, now.wall - 49 * 60 * MIN, now.wall - 48 * 60 * MIN), Visit("ae:22:91:00:00:01", now.wall - 27 * 60 * MIN, now.wall - 26 * 60 * MIN - 12 * MIN),
+        Visit(laptop.mac, now.wall - 26 * 60 * MIN, now.wall - 22 * 60 * MIN), Visit(tablet.mac, now.wall - 200 * MIN, now.wall - 200 * MIN + 20_000), Visit(laptop.mac, now.wall - 83 * MIN), Visit(phone.mac, now.wall - 12 * MIN),
+    )))
+    @Test @Config(qualifiers = "w412dp-h1900dp-420dpi") fun guestDevice() { long("device-guest", past, device = phone.mac); rule.onNodeWithText("Guest for 43 min more, connected").assertExists() }
+    @Test @Config(qualifiers = UNFOLDED) fun historyUnfolded() { show(past, dark = true); clear("History").performClick(); rule.waitForIdle(); shot("unfolded-history") }
+
+    /** Scrolled to, and on to the end: just scrolled to, it can be behind the bar. */
+    private fun clear(text: String) = rule.onNodeWithText(text).apply { performScrollTo(); rule.onRoot().performTouchInput { swipeUp(centerY, top) }; rule.waitForIdle() }
+
+    @Test fun `the history leads to a device and back`() {
+        show(past); clear("History").performClick(); rule.waitForIdle(); shot("history")
+        rule.onNodeWithText("Yesterday").assertExists()
+        rule.onAllNodesWithText("Work laptop")[0].performClick(); rule.waitForIdle(); rule.onNodeWithContentDescription("Rename").assertExists()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        clear("Clear history").performClick(); rule.waitForIdle(); assertEquals(0, asked.size)
+        rule.onNodeWithText("Clear").performClick(); assertEquals(1, asked.size)
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        rule.onNodeWithText("Hotspot is on").assertExists(); rule.tab("Door").assertIsSelected()
+    }
+
+    @Test fun `with Everyone nobody is called a guest`() {
+        var s by mutableStateOf(past.copy(book = past.book.copy(allowedOnly = false)))
+        rule.setContent { DoormanTheme(false) { Frame(s, now, makers, {}, Around(), startDevice = phone.mac) } }
+        rule.onNodeWithText("Connected").assertExists(); rule.onNodeWithText("1 hour more").assertDoesNotExist(); rule.onNodeWithText("Always allow").assertExists()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle(); rule.onNodeWithText("guest for", substring = true).assertDoesNotExist()
+        s = past; rule.waitForIdle(); rule.onNodeWithText("12 min, guest for 43 min more").assertExists()
+    }
+
+    @Test fun `a guest whose time ended before Shizuku was back isn't called allowed`() {
+        val late = Device(phone.mac, Standing.Allowed, "Emma", guestUntil = now.wall - MIN)
+        show(DoorState(Link.NotRunning, book = Book(mapOf(late.mac to late), true)), device = late.mac); rule.onNodeWithText("Guest time is over, not here now").assertExists()
+        rule.tab("Door").performClick(); rule.waitForIdle(); rule.onNodeWithText("Never connected").assertExists()
+    }
+
+    @Test @Config(qualifiers = UNFOLDED) fun `the arrow to the left goes to the door when unfolded`() {
+        lateinit var mode: InputModeManager
+        rule.setContent { mode = LocalInputModeManager.current; DoormanTheme(false) { Frame(on, now, makers, {}, Around(), startTab = Tab.Settings) } }
+        rule.runOnUiThread { mode.requestInputMode(InputMode.Keyboard) }
+        rule.onNodeWithText("Always on watch").requestFocus(); rule.waitForIdle(); rule.onRoot().performKeyInput { pressKey(Key.DirectionLeft) }; rule.waitForIdle()
+        rule.tab("Settings").assertIsSelected(); rule.onNodeWithContentDescription("Hotspot").assertIsFocused()
+    }
+
+    @Test fun `without visits the history says so`() { show(off); clear("History").performClick(); rule.waitForIdle(); rule.onNodeWithText("Nobody has connected yet", substring = true).assertExists(); rule.onNodeWithText("Clear history").assertDoesNotExist(); shot("history-empty") }
+
+    private fun island(name: String, state: DoorState, dark: Boolean = true, locked: Boolean = false) {
+        rule.setContent { DoormanTheme(dark) { Box(Modifier.width(380.dp).background(if (dark) Color(0xFF101312) else Color(0xFFF3F4F2), RoundedCornerShape(36.dp)).padding(16.dp).testTag("island")) { IslandPage(state, now, makers, locked) { asked += "act" } } } }
+        rule.waitForIdle(); rule.onNodeWithTag("island").captureRoboImage("build/outputs/roborazzi/island-$name.png")
+    }
+    @Test fun `the Island's page`() {
+        island("on", past); rule.onNodeWithText("43 min left").assertExists()
+        rule.onNodeWithText("+15 min").performClick(); rule.onNode(isToggleable()).performClick(); assertEquals(2, asked.size)
+    }
+    @Test fun islandLight() = island("light", past, dark = false)
+    @Test fun islandOff() = island("off", off)
+    @Test fun `the Island on a locked phone names nobody and changes nothing`() {
+        island("locked", past, locked = true)
+        rule.onNodeWithText("Work laptop").assertDoesNotExist(); rule.onNodeWithText("+15 min").assertDoesNotExist(); rule.onNodeWithText("3 devices connected").assertExists()
+        rule.onNode(isToggleable()).assertIsNotEnabled()
+    }
+    @Test fun `the Island's card`() {
+        assertEquals("On, 3 devices, until " + clockTime(now.wall + 37 * MIN), islandLine(on, now)); assertEquals("Off", islandLine(off, now))
+        assertEquals("On, nobody", islandLine(on.copy(book = Book()), now)); assertEquals("Tap to start Shizuku", islandLine(on.copy(link = Link.NotRunning), now))
+        assertNull(islandPayload(on.copy(link = Link.NotRunning), now).briefCards.single().pageHeightDp)
+    }
+
+    @Test fun `Tab goes to the page that's open`() {
+        lateinit var mode: InputModeManager
+        rule.setContent { mode = LocalInputModeManager.current; DoormanTheme(false) { Frame(on, now, makers, {}, Around()) } }
+        rule.runOnUiThread { mode.requestInputMode(InputMode.Keyboard) }
+        rule.tab("Hotspot").requestFocus(); rule.waitForIdle(); rule.onRoot().performKeyInput { pressKey(Key.Enter) }; rule.waitForIdle()
+        rule.tab("Hotspot").assertIsSelected()
+        rule.tab("Settings").requestFocus(); rule.waitForIdle(); rule.onRoot().performKeyInput { pressKey(Key.Tab) }; rule.waitForIdle()
+        rule.tab("Hotspot").assertIsSelected(); rule.onNode(hasSetTextAction() and hasText("Pretend hotspot")).assertIsFocused()
+    }
 
     @Test fun qr() {
         show(on); rule.onNodeWithText("QR code").performClick(); rule.waitForIdle()

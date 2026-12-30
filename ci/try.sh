@@ -63,6 +63,10 @@ adb shell input keyevent BACK
 top
 see "2 devices connected"
 says "Hotspot on, 2 devices" "dumpsys notification --noredact" "and the notification too"
+tap "History"
+see "The last 30 days"; see "Since"; see "MacBook-Pro"; picture history
+adb shell input keyevent BACK
+top; see "2 devices connected"
 echo "== Swiping between the pages"
 picture door
 page left; see "Joining"; picture hotspot

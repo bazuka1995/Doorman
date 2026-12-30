@@ -32,6 +32,53 @@ class DoorTest {
         }
     }
 
+    @Test fun `a guest may come in until the hour is over, and is then nobody again`() {
+        val b = book(Device(A, Standing.Allowed, "Emma", guestUntil = 60 * MIN), allowedOnly = true).tick(at(10), setOf(A))
+        assertEquals(setOf(A), b.lists(at(59)).allowed); assertEquals(50 * MIN, b.devices[A]!!.guestLeft(at(10)))
+        assertEquals("the alarm", at(60).elapsed, b.nextDeadline(at(10)))
+        assertEquals("before anything was counted", Lists(true, emptySet(), emptySet()), b.lists(at(60)))
+        val after = b.tick(at(60))
+        assertEquals(Standing.New, after.devices[A]!!.standing); assertNull(after.devices[A]!!.guestUntil); assertEquals("Emma", after.devices[A]!!.name)
+        assertNull(after.nextDeadline(at(60)))
+    }
+
+    @Test fun `the history has who was here and when`() {
+        var b = book().tick(at(1), setOf(A)).tick(at(5), setOf(A, B)).tick(at(30), setOf(B))
+        assertEquals(listOf(Visit(A, MIN, 30 * MIN), Visit(B, 5 * MIN)), b.visits)
+        b = b.tick(at(31), setOf(A, B)) // only gone for a minute
+        assertEquals(listOf(Visit(A, MIN), Visit(B, 5 * MIN)), b.visits)
+        b = b.hotspotOff(at(40)).hotspotOn(at(50)).tick(at(51), setOf(A))
+        assertEquals(listOf(Visit(A, MIN, 40 * MIN), Visit(B, 5 * MIN, 40 * MIN), Visit(A, 51 * MIN)), b.visits)
+        assertEquals("30 days", listOf(Visit(A, 51 * MIN)), b.tick(at(60, day = 31)).visits)
+    }
+
+    @Test fun `who left while Doorman was away left when it last looked`() {
+        val b = book().tick(at(1), setOf(A)).tick(at(20))
+        assertEquals(listOf(Visit(A, MIN, 20 * MIN)), b.tick(at(90), emptySet(), resumed = true).visits)
+        assertEquals(listOf(Visit(A, MIN)), b.tick(at(90), setOf(A), resumed = true).visits)
+        assertEquals("the phone restarted", listOf(Visit(A, MIN, 20 * MIN)), b.nobodyHere().visits)
+    }
+
+    @Test fun `the history doesn't grow for ever`() {
+        var b = book()
+        for (i in 0 until 600) b = b.tick(at(10 * i), setOf(A)).tick(at(10 * i + 1), emptySet())
+        assertEquals(500, b.visits.size); assertEquals(5991 * MIN, b.visits.last().to)
+        b = book().tick(at(0), setOf(B))
+        for (i in 0 until 600) b = b.tick(at(10 * i + 1), setOf(A, B)).tick(at(10 * i + 2), setOf(B))
+        assertEquals("one that goes on stays", Visit(B, 0), b.visits.single { it.mac == B }); assertEquals(500, b.visits.size)
+    }
+
+    @Test fun `days in the history go by the calendar`() {
+        val zone = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Europe/Amsterdam"))
+            fun ms(t: String) = java.time.LocalDateTime.parse(t).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            fun name(visit: String, now: String) = dev.doorman.ui.dayName(ms(visit), Now(0, ms(now), 1, "", 0))
+            assertEquals("Today", name("2026-10-25T00:30", "2026-10-25T12:00")); assertEquals("Yesterday", name("2026-10-24T00:30", "2026-10-25T12:00"))
+            assertEquals("Yesterday", name("2026-03-28T23:30", "2026-03-29T12:00")); assertTrue(name("2026-03-27T23:30", "2026-03-29T12:00") !in listOf("Today", "Yesterday"))
+        } finally { java.util.TimeZone.setDefault(zone) }
+    }
+
     @Test fun `time counts only while connected`() {
         var b = book(Device(A)).tick(at(1), setOf(A)).tick(at(11), emptySet()).tick(at(20), setOf(A))
         assertEquals(10 * MIN, b.devices[A]!!.usedSession)

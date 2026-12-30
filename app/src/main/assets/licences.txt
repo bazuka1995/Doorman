@@ -148,4 +148,6 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 SHIZUKU API, by RikkaW: MIT licence, the same text as Doorman's above.
 
-ANDROIDHIDDENAPIBYPASS by LSPosed, ZXING by the ZXing authors, ANDROIDX and JETPACK COMPOSE by Google, KOTLIN and its libraries by JetBrains: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
+ESSENTIALS ISLAND PROVIDER SDK, Copyright (c) 2025 Sameera Sandakelum: MIT licence, the same text as Doorman's above.
+
+ANDROIDHIDDENAPIBYPASS by LSPosed, ZXING by the ZXing authors, GSON by Google, ANDROIDX and JETPACK COMPOSE by Google, KOTLIN and its libraries by JetBrains: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0

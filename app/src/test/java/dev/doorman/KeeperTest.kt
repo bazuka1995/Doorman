@@ -89,6 +89,8 @@ class KeeperTest {
 
     /** Both clocks go with the test's own time. The day began just then. */
     private fun TestScope.now() = Now(testScheduler.currentTime + 5 * MIN, testScheduler.currentTime + MIN, 1, "d", 1440 * MIN)
+    /** Ends with the test. A keeper looks again every 10 minutes, for ever. */
+    private fun TestScope.aside() = CoroutineScope(backgroundScope.coroutineContext + SupervisorJob(backgroundScope.coroutineContext[kotlinx.coroutines.Job]))
     private fun TestScope.settled() = testScheduler.runCurrent()
     private fun TestScope.wait(ms: Long) { testScheduler.advanceTimeBy(ms); testScheduler.runCurrent() }
 
@@ -104,6 +106,53 @@ class KeeperTest {
         assertEquals(2, out.asked.size)
         k.allow(B); settled(); h.tries(B); settled()
         assertEquals(setOf(A, B), h.here)
+    }
+
+    @Test fun `a guest is let in for an hour, and asks again after`() = door { k, h ->
+        k.turnOn(); k.allowedOnly(true); settled(); h.tries(A); settled(); assertEquals(1, out.asked.size)
+        k.guest(A, 60); settled(); h.tries(A); settled(); assertEquals(setOf(A), h.here)
+        wait(30 * MIN); k.guest(A, 60); settled() // an hour more
+        wait(89 * MIN); assertEquals(setOf(A), h.here)
+        wait(MIN + 1000); assertEquals(emptySet<String>(), h.here); assertEquals(Lists(true, emptySet(), emptySet()), h.saved)
+        assertNull(k.state.value.problem)
+        h.tries(A); settled(); assertEquals(2, out.asked.size)
+    }
+
+    @Test fun `a guest can become a regular, or be blocked`() = door { k, h ->
+        k.turnOn(); k.allowedOnly(true); k.guest(A, 60); k.guest(B, 60); settled(); h.join(setOf(A, B)); settled()
+        k.allow(A); k.block(B); settled(); assertEquals(setOf(A), h.here)
+        k.guest(A, 60); settled() // someone who's always allowed isn't turned into a guest
+        wait(61 * MIN); assertEquals(setOf(A), h.here); assertEquals(Lists(true, setOf(A), setOf(B)), h.saved)
+        k.guest(B, 60); settled(); h.tries(B); settled(); assertEquals("not blocked any more", setOf(A, B), h.here)
+    }
+
+    @Test fun `a guest's hour also ends while Doorman is away`() = door { k, h ->
+        k.turnOn(); k.allowedOnly(true); k.guest(A, 60); settled(); h.join(setOf(A)); settled()
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
+        val second = FakeHotspot().apply { saved = h.saved; running = now; here = setOf(A) }
+        wait(70 * MIN)
+        val again = Keeper(second, Store(dir.root), { now() }, scope, out)
+        again.onLink(Link.Ready); settled()
+        second.send(HotspotEvent.Can(Abilities(canRefuse = true, maxDevices = 10))); second.send(HotspotEvent.PowerIs(Power.On)); second.send(HotspotEvent.Present(second.here)); settled()
+        assertEquals(emptySet<String>(), second.here); assertEquals(emptySet<String>(), second.saved.allowed)
+        scope.cancel()
+    }
+
+    @Test fun `asking for allowed only again doesn't keep a guest for good`() = door { k, h ->
+        k.turnOn(); k.allowedOnly(true); k.guest(A, 60); settled(); h.join(setOf(A)); settled()
+        k.onLink(Link.NotRunning); wait(61 * MIN); assertEquals(setOf(A), h.here)
+        k.run(Command.AllowedOnly(true)); settled(); k.onLink(Link.Ready); settled()
+        assertEquals(emptySet<String>(), h.saved.allowed); assertEquals(emptySet<String>(), h.here)
+    }
+
+    @Test fun `the history survives, can be emptied, and goes with a forgotten device`() = door { k, h ->
+        k.turnOn(); settled(); h.join(setOf(A, B)); settled(); wait(30 * MIN)
+        assertTrue("written down now and then", Store(dir.root).load().book.devices[A]!!.lastSeen >= 20 * MIN)
+        h.join(setOf(B)); settled()
+        assertEquals(k.state.value.book.visits, Store(dir.root).load().book.visits); assertEquals(2, k.state.value.book.visits.size)
+        k.forget(A); settled(); assertEquals(listOf(B), k.state.value.book.visits.map { it.mac })
+        k.clearHistory(); settled(); assertEquals("still here", 1, k.state.value.book.visits.size)
+        h.join(emptySet()); settled(); k.clearHistory(); settled(); assertEquals(0, k.state.value.book.visits.size)
     }
 
     @Test fun `block, pause and time are really done`() = door { k, h ->
@@ -214,7 +263,7 @@ class KeeperTest {
 
     @Test fun `who left while the app was away gets no time for it`() = runTest {
         val h = FakeHotspot(); val out = this@KeeperTest.out
-        fun keeper(at: Long) = Keeper(h, Store(dir.root), { now().copy(elapsed = at) }, CoroutineScope(StandardTestDispatcher(testScheduler)), out)
+        fun keeper(at: Long) = Keeper(h, Store(dir.root), { now().copy(elapsed = at) }, aside(), out)
         keeper(MIN).run { onLink(Link.Ready); settled(); h.send(HotspotEvent.PowerIs(Power.On)); h.join(setOf(A, B)); settled() }
         keeper(31 * MIN).run {
             onLink(Link.Ready); settled(); rename(B, "Tablet"); settled()
@@ -252,7 +301,7 @@ class KeeperTest {
     @Test fun `an old session doesn't end a new one`() {
         val h = FakeHotspot()
         for (openedOn in listOf(true, false)) runTest {
-            fun keeper(at: Long) = Keeper(h, Store(dir.root), { now().copy(elapsed = at + testScheduler.currentTime) }, CoroutineScope(StandardTestDispatcher(testScheduler)), out)
+            fun keeper(at: Long) = Keeper(h, Store(dir.root), { now().copy(elapsed = at + testScheduler.currentTime) }, aside(), out)
             h.now = h.now.copy(); h.switch(false)
             keeper(MIN).run { onLink(Link.Ready); settled(); h.send(HotspotEvent.PowerIs(Power.Off)); timer(60); settled(); turnOn(); settled() }
             h.stops = 0
@@ -285,7 +334,7 @@ class KeeperTest {
     @Test fun `not being able to connect stays on screen`() = runTest {
         val h = object : Hotspot by FakeHotspot() { override fun setup(): Setup = throw NoSuchMethodException("getBands") }
         var send: (HotspotEvent) -> Unit = {}
-        val k = Keeper(object : Hotspot by h { override fun connect(onEvent: (HotspotEvent) -> Unit) { send = onEvent } }, Store(dir.root), { now() }, CoroutineScope(StandardTestDispatcher(testScheduler)), out)
+        val k = Keeper(object : Hotspot by h { override fun connect(onEvent: (HotspotEvent) -> Unit) { send = onEvent } }, Store(dir.root), { now() }, aside(), out)
         k.onLink(Link.Ready); settled(); send(HotspotEvent.PowerIs(Power.Off)); settled(); assertEquals(Problem.Unfamiliar, k.state.value.problem)
         send(HotspotEvent.PowerIs(Power.On)); settled(); assertEquals(Problem.Unfamiliar, k.state.value.problem)
         k.onLink(Link.Ready); settled(); assertEquals(Problem.Unfamiliar, k.state.value.problem)
@@ -323,7 +372,7 @@ class KeeperTest {
     }
 
     @Test fun `after the phone restarted nobody is here`() = runTest {
-        val h = FakeHotspot(); val scope = CoroutineScope(StandardTestDispatcher(testScheduler))
+        val h = FakeHotspot(); val scope = aside()
         Keeper(h, Store(dir.root), { now() }, scope, out).run { onLink(Link.Ready); settled(); h.switch(true); h.join(setOf(A)); settled() }
         val k = Keeper(h, Store(dir.root), { now().copy(boot = 2, elapsed = 1000) }, scope, out)
         k.onLink(Link.NotRunning); k.onBroadcast(Power.On); settled()
@@ -344,7 +393,7 @@ class KeeperTest {
     }
 
     @Test fun `toggle waits to hear whether it's on`() = runTest {
-        val h = FakeHotspot(); val k = Keeper(h, Store(dir.root), { now() }, CoroutineScope(StandardTestDispatcher(testScheduler)), out)
+        val h = FakeHotspot(); val k = Keeper(h, Store(dir.root), { now() }, aside(), out)
         k.onLink(Link.Ready); k.toggle(); settled(); h.switch(true); wait(1000)
         assertEquals(0, h.starts); assertEquals(1, h.stops)
     }

@@ -19,12 +19,15 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import dev.doorman.DoorState
+import dev.doorman.GUEST_MINUTES
 import dev.doorman.Link
 import dev.doorman.data.Makers
 import dev.doorman.rules.*
 
 @Composable
 fun DeviceScreen(d: Device, state: DoorState, now: Now, makers: Makers, act: Act, onBack: () -> Unit, modifier: Modifier = Modifier, alerts: @Composable () -> Unit = {}) {
+    val always = d.standing == Standing.Allowed && d.guestUntil == null
+    val guest = state.guestLeft(d, now) != null
     val here = d.mac in state.book.present
     val refused = d.refusal(now)
     var renaming by rememberSaveable(d.mac) { mutableStateOf(false) }
@@ -37,7 +40,7 @@ fun DeviceScreen(d: Device, state: DoorState, now: Now, makers: Makers, act: Act
             IconButton({ renaming = true }) { Icon(Icons.Rounded.Edit, "Rename") }
         }
         Text(
-            state.note(d, now) ?: when { here && d.standing == Standing.Allowed -> "Connected, always allowed"; here -> "Connected"; d.standing == Standing.Allowed -> "Allowed, not here now"; else -> "Not here now" },
+            state.note(d, now) ?: state.guestNote(d, now)?.let { if (here) "$it, connected" else it } ?: when { here && always -> "Connected, always allowed"; here -> "Connected"; always -> "Allowed, not here now"; d.guestUntil != null && !d.allowed(now) -> "Guest time is over, not here now"; else -> "Not here now" },
             style = MaterialTheme.typography.bodyLarge, color = if (refused != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
@@ -48,8 +51,10 @@ fun DeviceScreen(d: Device, state: DoorState, now: Now, makers: Makers, act: Act
                 Refusal.Blocked -> Button({ act { unblock(d.mac) } }) { Text("Unblock") }
                 Refusal.Paused -> Button({ act { resume(d.mac) } }) { Text("Resume") }
                 Refusal.SessionOver, Refusal.DayOver -> Button({ act { moreTime(d.mac, 15) } }) { Text("Give 15 more minutes") }
-                null -> if (d.standing == Standing.New) Button({ act { allow(d.mac) } }) { Text("Always allow") }
+                null -> if (d.standing == Standing.New || d.guestUntil != null) Button({ act { allow(d.mac) } }) { Text("Always allow") }
             }
+            // With Everyone there's nothing to be a guest of: it can come in anyway.
+            if (refused == null && (guest || (d.standing == Standing.New && state.book.allowedOnly))) FilledTonalButton({ act { guest(d.mac, GUEST_MINUTES) } }) { Text(if (guest) "1 hour more" else "Allow for 1 hour") }
             if (refused != Refusal.Blocked) OutlinedButton({ act { block(d.mac) } }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Block") }
         }
         if (can && (refused != null || state.link != Link.Ready)) Text(
@@ -75,6 +80,11 @@ fun DeviceScreen(d: Device, state: DoorState, now: Now, makers: Makers, act: Act
             }
         }
 
+        val visits = state.book.visits.filter { it.mac == d.mac }.takeLast(5).reversed()
+        if (visits.isNotEmpty()) Section("Last visits") {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { visits.forEach { Fact(dayName(it.from, now), it.says(now)) } }
+        }
+
         Section("About this device") {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (d.name != null && d.hostName != null) Fact("Calls itself", d.hostName)
@@ -87,7 +97,7 @@ fun DeviceScreen(d: Device, state: DoorState, now: Now, makers: Makers, act: Act
     }
     if (renaming) Rename(d.name ?: d.hostName ?: "", { renaming = false }) { n -> renaming = false; act { rename(d.mac, n) } }
     if (forgetting) Confirm(
-        "Forget this device?", "Its name, limits and whether it's allowed or blocked are gone. " + if (state.book.allowedOnly) "It has to ask to join again." else "It can join with the password.",
+        "Forget this device?", "Its name, limits, visits and whether it's allowed or blocked are gone. " + if (state.book.allowedOnly) "It has to ask to join again." else "It can join with the password.",
         "Forget", { forgetting = false },
     ) { act { forget(d.mac) }; onBack() }
 }

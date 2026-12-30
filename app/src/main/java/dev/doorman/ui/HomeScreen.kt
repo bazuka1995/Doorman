@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import dev.doorman.*
 import dev.doorman.data.Makers
 import dev.doorman.hotspot.Power
+import dev.doorman.island.IslandLink
 import dev.doorman.rules.*
 
 /** Things the screens can't do themselves, as they need Android. */
@@ -32,6 +33,7 @@ data class Around(
     val shareReport: () -> Unit = {}, val copy: (String, String) -> Unit = { _, _ -> },
     val stayAwake: () -> Unit = {}, val notifications: () -> Unit = {},
     val awake: Boolean = true, val mayNotify: Boolean = true,
+    val island: IslandLink = IslandLink.NotInstalled, val openIsland: () -> Unit = {},
 )
 
 /** Asked in the last ten minutes and nobody answered yet. */
@@ -40,7 +42,7 @@ fun DoorState.waiting(now: Now): List<Device> = if (!book.allowedOnly || !on) em
 }.sortedByDescending { it.askedAt }
 
 @Composable
-fun HomeScreen(state: DoorState, now: Now, makers: Makers, act: Act, around: Around, onDevice: (String) -> Unit, onShare: () -> Unit, modifier: Modifier = Modifier) {
+fun HomeScreen(state: DoorState, now: Now, makers: Makers, act: Act, around: Around, onDevice: (String) -> Unit, onShare: () -> Unit, onHistory: () -> Unit, modifier: Modifier = Modifier) {
     val book = state.book
     val connected = state.connected.sortedBy { it.firstSeen }
     val waiting = state.waiting(now)
@@ -77,7 +79,7 @@ fun HomeScreen(state: DoorState, now: Now, makers: Makers, act: Act, around: Aro
             connected.forEachIndexed { i, d ->
                 if (i > 0) HorizontalDivider(Modifier.padding(start = 74.dp, end = 18.dp))
                 val timeLeft = d.left
-                DeviceRow(d, makers, state.note(d, now) ?: (time(d.usedSession) + if (timeLeft != null) ", ${left(timeLeft)} left" else ""), refused = d.refusal(now) != null) { onDevice(d.mac) }
+                DeviceRow(d, makers, state.note(d, now) ?: (time(d.usedSession) + (if (timeLeft != null) ", ${left(timeLeft)} left" else "") + (state.guestLeft(d, now)?.let { ", guest for ${left(it)} more" } ?: "")), refused = d.refusal(now) != null) { onDevice(d.mac) }
             }
         }
 
@@ -93,9 +95,20 @@ fun HomeScreen(state: DoorState, now: Now, makers: Makers, act: Act, around: Aro
             Column(Modifier.animateContentSize()) {
                 known.take(if (all) known.size else 3).forEachIndexed { i, d ->
                     if (i > 0) HorizontalDivider(Modifier.padding(start = 74.dp, end = 18.dp))
-                    DeviceRow(d, makers, listOfNotNull("Allowed".takeIf { d.standing == Standing.Allowed }, d.sessionLimit?.let { "${minutes(it)} a session" }, d.dayLimit?.let { "${minutes(it)} a day" }).joinToString().ifEmpty { lastHere(d, now) }) { onDevice(d.mac) }
+                    DeviceRow(d, makers, listOfNotNull(state.guestNote(d, now) ?: "Allowed".takeIf { d.allowed(now) && d.guestUntil == null }, d.sessionLimit?.let { "${minutes(it)} a session" }, d.dayLimit?.let { "${minutes(it)} a day" }).joinToString().ifEmpty { lastHere(d, now) }) { onDevice(d.mac) }
                 }
                 if (known.size > 3 && !all) TextButton({ all = true }, Modifier.padding(horizontal = 8.dp)) { Text("Show all ${known.size}") }
+            }
+        }
+
+        Panel(Modifier.padding(top = 26.dp)) {
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onHistory).heightIn(min = 64.dp).padding(horizontal = 18.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Icon(Icons.Rounded.History, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Lines("History", "Who connected, when and for how long", Modifier.weight(1f))
+                Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.outline)
             }
         }
     }
@@ -167,6 +180,7 @@ private fun Waiting(d: Device, makers: Makers, act: Act) = Column(Modifier.paddi
     Lines(d.name ?: d.hostName ?: "Unknown device", "Its address ends in ${d.mac.tail()}. A device can only say its name once it's in.")
     FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Button({ act { allow(d.mac) } }) { Text("Allow") }
+        FilledTonalButton({ act { guest(d.mac, GUEST_MINUTES) } }) { Text("For 1 hour") }
         OutlinedButton({ act { block(d.mac) } }) { Text("Block") }
         TextButton({ act { notNow(d.mac) } }) { Text("Not now") }
     }

@@ -22,6 +22,9 @@ class AlarmReceiver : BroadcastReceiver() {
     }
 }
 
+/** How long a guest may stay, and how much is added at a time. */
+const val GUEST_MINUTES = 60
+
 /** The buttons of the notifications. */
 class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -32,6 +35,7 @@ class ActionReceiver : BroadcastReceiver() {
             val k = app.keeper
             when (intent.action) {
                 ALLOW -> if (mac != null) { k.allow(mac).join(); app.notices.allowed(mac, k.state.value) }
+                GUEST -> if (mac != null) { k.guest(mac, GUEST_MINUTES).join(); app.notices.allowed(mac, k.state.value, guest = true) }
                 BLOCK -> if (mac != null) k.block(mac).join()
                 NOT_NOW -> if (mac != null) k.notNow(mac).join()
                 OFF -> k.turnOff().join()
@@ -42,7 +46,7 @@ class ActionReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val ALLOW = "allow"; const val BLOCK = "block"; const val NOT_NOW = "not now"
+        const val ALLOW = "allow"; const val GUEST = "guest"; const val BLOCK = "block"; const val NOT_NOW = "not now"
         const val OFF = "off"; const val MORE = "more"; const val RESTART = "restart"
     }
 }

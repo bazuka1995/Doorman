@@ -71,13 +71,14 @@ class Notices(private val context: Context) {
             .setCategory(NotificationCompat.CATEGORY_SOCIAL)
             // Whoever picks up a locked phone mustn't be able to let somebody in.
             .addAction(NotificationCompat.Action.Builder(0, "Allow", action(ActionReceiver.ALLOW, device.mac)).setAuthenticationRequired(true).build())
+            .addAction(NotificationCompat.Action.Builder(0, "For 1 hour", action(ActionReceiver.GUEST, device.mac)).setAuthenticationRequired(true).build())
             .addAction(0, "Block", action(ActionReceiver.BLOCK, device.mac))
             .setDeleteIntent(action(ActionReceiver.NOT_NOW, device.mac))
             .build(), device.mac)
     }
 
     /** Android can't call a device back in: it has to try again itself. */
-    fun allowed(mac: String, s: DoorState) = show(ASK_ID, make("watch").setContentTitle("Allowed").setContentText(when {
+    fun allowed(mac: String, s: DoorState, guest: Boolean = false) = show(ASK_ID, make("watch").setContentTitle(if (guest) "Allowed for 1 hour" else "Allowed").setContentText(when {
         s.link != Link.Ready -> "Start Shizuku first. Until then it's still turned away"
         s.problem == Problem.ListsNotSaved -> "But Android didn't take the change. Open Doorman"
         s.on -> "Now connect again on that device"

@@ -2,7 +2,7 @@
 
 Decides who gets into your Pixel's Wi-Fi hotspot, the way Samsung phones can: see who's connected, block or pause a device, let in only the ones you've allowed, and set time limits.
 
-<img src="docs/pictures/on.png" width="260" alt="The hotspot is on: an open door with 3 devices in"> <img src="docs/pictures/device.png" width="180" alt="One device, with pause and time limits">
+<img src="docs/pictures/on.png" width="260" alt="The hotspot is on: an open door with 3 devices in"> <img src="docs/pictures/device.png" width="180" alt="One device, with pause and time limits"> <img src="docs/pictures/island.png" width="260" alt="The page in the Essentials Island: the switch, the time left and who's connected">
 
 It needs [Shizuku](https://shizuku.rikka.app/), as Android keeps the hotspot's controls away from ordinary apps. No root. Android 13 or later; made for a Pixel 10 Pro Fold.
 
@@ -11,10 +11,13 @@ It needs [Shizuku](https://shizuku.rikka.app/), as Android keeps the hotspot's c
 ## What it does
 
 - **The door** is the switch: tap it to turn the hotspot on or off. There's also a quick settings tile.
-- **Everyone or Allowed only.** With *Allowed only*, a device you haven't allowed is turned away and you get a notification with *Allow* and *Block*. Everyone who's connected when you switch it on stays.
+- **Everyone or Allowed only.** With *Allowed only*, a device you haven't allowed is turned away and you get a notification with *Allow*, *For 1 hour* and *Block*. Everyone who's connected when you switch it on stays.
+- **Guests.** *For 1 hour* lets a device in for an hour. After that it's shut out by itself, and you're asked again if it wants back in. Its own page has *1 hour more* and *Always allow*.
+- **History:** who connected, when and for how long, for the last 30 days. It's at the bottom of the first page.
 - **For each device:** a name, block, pause (15 minutes, an hour or until you resume it), and time limits for each session and each day.
 - **A timer** that switches the hotspot off, with 15 minutes more if you need them.
 - **All the hotspot's settings:** name, password, security, hidden, band, channel, how many devices, switching off by itself, and a QR code to join.
+- **In the Essentials Island:** a card in the Brief with the hotspot's switch, the time left and who's connected.
 - **Tasker** can switch it on and off, change who can join and set the timer (Settings › Tasker).
 
 ## Install
@@ -23,6 +26,12 @@ It needs [Shizuku](https://shizuku.rikka.app/), as Android keeps the hotspot's c
 2. On the phone, open the [latest release](https://github.com/bazuka1995/Doorman/releases/latest), download **Doorman.apk** and open it.
 3. Open Doorman, tap **Allow** and choose *Allow all the time*. If Shizuku doesn't ask, open its list of authorised apps and switch Doorman on there.
 4. In Doorman's Settings, tap anything that's red: notifications, and letting it work while the phone sleeps.
+
+### In the Essentials Island
+
+If you use [Essentials](https://github.com/sameerasw/essentials) and its Island: open **Essentials › Island › Island apps**, turn on **Doorman** and tap **Allow**. Then expand the Island and tap the Doorman card in the Brief. On a locked phone it shows how many devices are connected, but no names, and switches nothing.
+
+## Every time the phone restarts
 
 After each restart of the phone, Shizuku has to be started again. Until then Doorman can't change anything; devices you blocked stay blocked, as Android itself remembers those.
 
@@ -45,6 +54,6 @@ Android will refuse apps, and updates, that come from outside the Play Store and
 
 ## Privacy
 
-Doorman has no internet permission. The devices, limits and settings stay on the phone and aren't backed up. The report has no names, no password and only the ends of addresses, and goes nowhere unless you share it.
+Doorman has no internet permission. The devices, limits, history and settings stay on the phone and aren't backed up. Essentials gets the number of connected devices for its card, and draws the page with their names, but only if you allowed it. The report has no names, no password and only the ends of addresses, and goes nowhere unless you share it.
 
 [MIT licence](LICENSE). Made with [these works by others](NOTICE.md).

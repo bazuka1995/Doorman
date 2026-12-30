@@ -3,6 +3,8 @@
 -keepattributes *
 # Reached by name, by Android or by Shizuku.
 -keep class dev.doorman.** { *; }
+# The Island's messages are read and written by the names of their fields.
+-keep class com.sameerasw.island.** { *; }
 -keep class rikka.** { *; }
 -keep class moe.shizuku.** { *; }
 -keep class org.lsposed.** { *; }

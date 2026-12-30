@@ -62,6 +62,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true // the Essentials Island (com.sameerasw.island)
     }
 
     testOptions {
@@ -87,6 +88,7 @@ dependencies {
     implementation(libs.shizuku.provider)
     implementation(libs.hiddenapibypass)
     implementation(libs.zxing)
+    implementation(libs.gson)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

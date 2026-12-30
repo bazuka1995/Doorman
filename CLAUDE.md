@@ -5,6 +5,7 @@ The [design](docs/superpowers/specs/2026-12-30-doorman-design.md) says what was 
 
 - The developer isn't a programmer. Plain words, exact clicks. Commit and push to `main`; no feature branches.
 - Phone: Pixel 10 Pro Fold, Android 17, stock Shizuku. Mostly laptops and phones connect.
+- They chose the Island card, the guest pass and the history from a list of ideas (30 Dec 2026). Not chosen: a widget, switching on by itself. The Island is only a card in the Brief, like their Homey app's, never a pill.
 - They asked for a timer (whole hotspot and per device) and a switch between everyone and allowed only. They don't want data limits per device.
 
 ## Status (30 Dec 2026)
@@ -17,7 +18,9 @@ To try first, in this order, as each depends on the one before (Shizuku and the 
 3. *Block* drops a device within a few seconds while others stay.
 4. After *Allow* it can join.
 5. A 1 minute limit ends on time with the screen off.
+6. *For 1 hour* lets a device in, and an hour later it's out and asked about again.
 
+The Island: allowing it, the page's height and the room for the camera (folded and unfolded), and above all whether the hotspot can be switched on from it: Android may not let Doorman begin to stay awake from there (`NotOnWatch`) unless it may work while the phone sleeps.
 Then: blocking after a password change; whether Android's own hotspot screen keeps the lists; the tile after a restart of the phone; Data Saver; Tasker with the app closed; the QR code of a WPA3 hotspot on an iPhone (`T:SAE`; if it fails, try `T:WPA;R:1`).
 The person can share a report (Settings), which has the last 300 log lines and the last crash.
 
@@ -27,6 +30,7 @@ The person can share a report (Settings), which has the last 300 log lines and t
 - `hotspot/Hotspot.kt`: what the keeper needs of a hotspot. `SystemHotspot.kt`: the real one. `ShizukuLink.kt`: whether Shizuku is ready.
 - `App.kt`, `WatchService.kt`, `Notices.kt`, `Receivers.kt`, `DoorTile.kt`: the outside. `Report.kt`, `Log.kt`: finding out what happened.
 - `ui/`: `Frame.kt` puts the screens together: pages to swipe between (from 600 dp the door stays left, split on the fold; the same screens move between both layouts, or folding closed an open question), `Door.kt` draws the door, `Glass.kt` the bar with the lens.
+- `island/`: the card in the Essentials Island. `IslandCard.kt` what Essentials is told, `IslandPage.kt` what's drawn behind the card, `IslandService.kt` the connection. `com/sameerasw/island` (and `aidl/`) is Essentials' own SDK, copied unchanged from the Homey app; see its `NOTICE.txt`.
 - `src/debug` and `src/release` each have a `Parts.kt`: only the debug build has the pretend hotspot.
 
 ## Why it's like this
@@ -50,12 +54,17 @@ The person can share a report (Settings), which has the last 300 log lines and t
 - **R8 only leaves out what isn't used** (49 MB of icons otherwise): nothing is renamed. The emulator opens the release build before it's published.
 - **Shizuku's own service classes aren't used** (a process as Shell): one that was tried in the sources can't get these managers.
 
+- **A guest is `Allowed` with `guestUntil`**, by the time of day. When it's over the device is `New` again, off the allowed list but not on the blocked one, so its next try is a question. With *Everyone* there's nothing to be a guest of, so it isn't offered, or said (`DoorState.guestLeft`). *Allowed only* asked for while it's on already does nothing, or a guest whose hour is over would be let in for good.
+- **The history** (`Book.visits`) is kept by `tick`, like the time used: 30 days and at most 500 visits. A gap under 2 minutes is the same visit. While someone is connected the keeper looks every 10 minutes, so that a phone that goes off loses at most that. In tests a keeper's scope must so end with the test (`aside`), or `runTest` never does.
+- **Every touch on the Island's page is answered at once** (`keepAlive`), or the Island opens the app instead. The card has a clock time, no countdown, as each change is a message to Essentials.
+- **On a locked phone the Island's page names nobody and switches nothing**, like the tile. Essentials keeps the last picture of the page and begins with it the next time, so an empty one is left behind (`onReleaseSurface`).
+
 - **The bar at the bottom** (`Glass.kt`) is how the developer wanted it, by a picture: a solid bar with a larger lens of clear glass over the open page. A shader bends what's behind (`Behind`, the page as it was
   just drawn, and the bar itself). The lens goes by the pager, so it follows a finger, and by springs of its own (`Follower`); Compose's `Animatable` stands still while its goal moves. No library was used.
 - **Pages know how much of them lies behind the bar** (`LocalRoom`), and fade out there. A new screen has to add it to its bottom padding.
 - **All pages always exist** (`beyondViewportPageCount`): one that the pager puts aside for later use can't be moved to the other layout, and unfolding then crashed the app. `FoldTest` covers it. A text can so be found twice in tests; `tab("Hotspot")` finds the tab.
 - **While typing the page really ends above the keyboard**, not only with room at its end, or the field isn't scrolled into view. The bar is hidden then, and changing pages takes the focus away.
-- **With a keyboard**, Down from a page's end goes to the bar and Up goes back (`toBar`, `toPage`); what has the focus is scrolled out from behind the bar. A tap in the fade beside the bar does nothing.
+- **With a keyboard**, Down from a page's end goes to the bar and Up goes back to the page that's in view (`toBar`, `inView`); what has the focus is scrolled out from behind the bar. A tap in the fade beside the bar does nothing.
 
 ## Building and releasing
 - `ANDROID_HOME=… ./gradlew testDebugUnitTest`; `recordRoborazziDebug` also draws every screen into `app/build/outputs/roborazzi/`: look at them (`robolectric.pixelCopyRenderMode` is what makes the glass show). `moving-0` to `4` are the lens on its way. `ci/try.sh` prints small pictures from the emulator into the log (`SHOT name base64`). The README's pictures are copies of those.

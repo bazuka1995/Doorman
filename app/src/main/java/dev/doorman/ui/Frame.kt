@@ -30,7 +30,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.doorman.DoorState
 import dev.doorman.Problem
@@ -46,6 +48,9 @@ enum class Tab(val label: String, val icon: ImageVector) {
     Door("Door", Icons.Rounded.MeetingRoom), Hotspot("Hotspot", Icons.Rounded.WifiTethering), Settings("Settings", Icons.Rounded.Settings)
 }
 
+/** Opened instead of a device. */
+private const val HISTORY = "history"
+
 /** How much of the bottom of a page lies behind the glass bar, so that its end can be scrolled out from under it. */
 val LocalRoom = compositionLocalOf { 0.dp }
 
@@ -57,20 +62,26 @@ private val LocalPaper = compositionLocalOf { Color.Unspecified }
 fun Frame(state: DoorState, now: Now, makers: Makers, act: Act, around: Around, drafts: Drafts = remember { Drafts() }, startTab: Tab = Tab.Door, startDevice: String? = null) {
     var tab by rememberSaveable { mutableStateOf(startTab) }
     var open by rememberSaveable { mutableStateOf(startDevice) }
+    // A device that was opened from the history goes back to it.
+    var fromHistory by rememberSaveable { mutableStateOf(false) }
     var sharing by rememberSaveable { mutableStateOf(false) }
     // Times go on between two events of the hotspot.
     val shown = remember(state, now) { if (state.on) state.copy(book = state.book.tick(now)) else state }
     val device = open?.let { shown.book.devices[it] }
+    val covering = device != null || open == HISTORY
+    fun back() { open = if (fromHistory && open != HISTORY) HISTORY else null; fromHistory = false }
     val places = rememberSaveableStateHolder()
 
-    val home = @Composable { m: Modifier -> HomeScreen(shown, now, makers, act, around, { open = it }, { sharing = true }, m) }
+    val home = @Composable { m: Modifier -> HomeScreen(shown, now, makers, act, around, { open = it; fromHistory = false }, { sharing = true }, { open = HISTORY; fromHistory = false }, m) }
     // Unfolded, the door is always beside it and says what's wrong.
     val other = @Composable { t: Tab, alone: Boolean ->
         val alerts = @Composable { if (alone) Alerts(shown, act, around) }
         if (t == Tab.Settings) SettingsScreen(shown, act, around, titled = alone, alerts = alerts) else HotspotScreen(shown, act, around, drafts, { sharing = true }, titled = alone, alerts = alerts)
     }
     val detail = @Composable { alone: Boolean ->
-        device?.let { d -> places.SaveableStateProvider("device ${d.mac}") { DeviceScreen(d, shown, now, makers, act, { open = null }, alerts = { if (alone) Alerts(shown, act, around) }) } } ?: Unit
+        val alerts = @Composable { if (alone) Alerts(shown, act, around) }
+        if (open == HISTORY) places.SaveableStateProvider(HISTORY) { HistoryScreen(shown, now, makers, act, ::back, { open = it; fromHistory = true }, alerts) }
+        else device?.let { d -> places.SaveableStateProvider("device ${d.mac}") { DeviceScreen(d, shown, now, makers, act, ::back, alerts = alerts) } } ?: Unit
     }
     // Folding moves the same screens to the other layout, with an open question and what was typed.
     val homeNow by rememberUpdatedState(home)
@@ -98,15 +109,19 @@ fun Frame(state: DoorState, now: Now, makers: Makers, act: Act, around: Around, 
             LaunchedEffect(pager) { snapshotFlow { if (pager.isScrollInProgress) null else pager.currentPage }.filterNotNull().drop(1).collect { tab = tabs[it] } }
             // Or the keyboard would stay, for a field that's out of sight.
             val focus = LocalFocusManager.current
-            LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.drop(1).collect { focus.clearFocus() } }
+            val keyboard = rememberUpdatedState(typing)
+            LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.drop(1).collect { if (keyboard.value) focus.clearFocus() } }
             val scope = rememberCoroutineScope()
             fun go(to: Int) {
-                val covered = open != null && !wide
+                val covered = covering && !wide
                 tab = tabs[to]
                 if (covered) { open = null; pager.requestScrollToPage(to) } else scope.launch { pager.animateScrollToPage(to) }
             }
-            BackHandler(open != null || pager.targetPage != 0) { if (open != null) open = null else go(0) }
+            BackHandler(covering || pager.targetPage != 0) { if (covering) back() else go(0) }
 
+            // Unfolded, the arrow towards the door goes there, not to the page beside this one that's out of sight.
+            val toDoor = remember { FocusRequester() }
+            val doorIs = if (LocalLayoutDirection.current == LayoutDirection.Ltr) FocusDirection.Left else FocusDirection.Right
             var barHeight by remember { mutableStateOf(60.dp) }
             /** [end] is what of the screen's own edge is below it. */
             val pages = @Composable { end: Dp ->
@@ -117,19 +132,20 @@ fun Frame(state: DoorState, now: Now, makers: Makers, act: Act, around: Around, 
                 // What gets the focus is scrolled out from behind the bar, not only to the screen's edge.
                 val above = remember(covered) { object : BringIntoViewSpec { override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = super.calculateScrollDistance(offset, size, containerSize - covered) } }
                 val toBar = remember { FocusRequester() }
-                val toPage = remember { FocusRequester() }
+                val each = remember { List(tabs.size) { FocusRequester() } }
+                val inView = each[if (covering && !wide) 0 else pager.currentPage]
                 // For arrow keys and Tab: from a page to the bar and back, never to a page that's out of sight.
-                val page = @Composable { what: @Composable () -> Unit ->
+                val page = @Composable { i: Int, what: @Composable () -> Unit ->
                     CompositionLocalProvider(LocalRoom provides room, LocalBringIntoViewSpec provides above) {
-                        Box(Modifier.focusProperties {
+                        Box(Modifier.focusRequester(each[i]).focusProperties {
                             onExit = {
                                 when (requestedFocusDirection) {
                                     FocusDirection.Down, FocusDirection.Next -> if (!typing) toBar.requestFocus()
-                                    FocusDirection.Left, FocusDirection.Right -> cancelFocusChange()
+                                    FocusDirection.Left, FocusDirection.Right -> if (wide && requestedFocusDirection == doorIs) toDoor.requestFocus() else cancelFocusChange()
                                     else -> Unit
                                 }
                             }
-                        }.focusGroup()) { what() }
+                        }.focusRestorer().focusGroup()) { what() }
                     }
                 }
                 Box(Modifier.fillMaxSize().padding(bottom = if (typing) end else 0.dp)) {
@@ -137,13 +153,13 @@ fun Frame(state: DoorState, now: Now, makers: Makers, act: Act, around: Around, 
                     val shield = Modifier.pointerInput(typing, covered) {
                         if (!typing) awaitEachGesture { val d = awaitFirstDown(false, PointerEventPass.Initial); if (d.position.y > size.height - covered + 12.dp.toPx()) d.consume() }
                     }
-                    Box(Modifier.fillMaxSize().focusRequester(toPage).focusRestorer().focusGroup().then(shield).behindGlass(behind, LocalPaper.current, room)) {
+                    Box(Modifier.fillMaxSize().focusProperties { onEnter = { if (requestedFocusDirection == FocusDirection.Next || requestedFocusDirection == FocusDirection.Previous) inView.requestFocus() } }.focusGroup().then(shield).behindGlass(behind, LocalPaper.current, room)) {
                         // All pages stay: one that the pager had put aside for later use can't be moved to the other layout, and crashed the app on unfolding.
-                        if (device != null && !wide) page { theDetail(true) }
-                        else HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = tabs.size - 1, key = { tabs[it].name }) { i -> page { if (tabs[i] == Tab.Door) theHome() else theOthers.getValue(tabs[i])(!wide) } }
+                        if (covering && !wide) page(0) { theDetail(true) }
+                        else HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = tabs.size - 1, key = { tabs[it].name }) { i -> page(i) { if (tabs[i] == Tab.Door) theHome() else theOthers.getValue(tabs[i])(!wide) } }
                     }
                     // The keyboard needs the space more.
-                    if (!typing) GlassBar(tabs, pager, behind, ::go, Modifier.focusRequester(toBar).align(Alignment.BottomCenter).padding(horizontal = 28.dp).padding(bottom = end + LensOut + 6.dp).onSizeChanged { barHeight = with(density) { it.height.toDp() } }, canDrag = device == null || wide, up = toPage)
+                    if (!typing) GlassBar(tabs, pager, behind, ::go, Modifier.focusRequester(toBar).align(Alignment.BottomCenter).padding(horizontal = 28.dp).padding(bottom = end + LensOut + 6.dp).onSizeChanged { barHeight = with(density) { it.height.toDp() } }, canDrag = !covering || wide, up = inView)
                 }
             }
             if (wide) {
@@ -151,15 +167,15 @@ fun Frame(state: DoorState, now: Now, makers: Makers, act: Act, around: Around, 
                 val left = hinge?.let { with(density) { it.bounds.left.toDp() } } ?: (full / 2)
                 val gap = hinge?.let { with(density) { it.bounds.width.toDp() } } ?: 0.dp
                 Row(Modifier.fillMaxSize().padding(bottom = bottom)) {
-                    Box(Modifier.width(left).fillMaxHeight()) { theHome() }
+                    Box(Modifier.width(left).fillMaxHeight().focusRequester(toDoor).focusRestorer().focusGroup()) { theHome() }
                     Spacer(Modifier.width(gap))
                     val paper = MaterialTheme.colorScheme.surfaceContainerHigh
                     Surface(Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp, bottom = 8.dp, end = 8.dp), shape = MaterialTheme.shapes.extraLarge, color = paper) {
-                        CompositionLocalProvider(LocalPaper provides paper) { if (device != null) theDetail(false) else pages(12.dp) } // room for the shadow
+                        CompositionLocalProvider(LocalPaper provides paper) { if (covering) theDetail(false) else pages(12.dp) } // room for the shadow
                     }
                 }
             } else CompositionLocalProvider(LocalPaper provides MaterialTheme.colorScheme.background) { pages(bottom) }
-            SnackbarHost(bar, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + if (typing || wide && device != null) 8.dp else barHeight + LensOut * 2 + if (wide) 20.dp else 10.dp).widthIn(max = 480.dp))
+            SnackbarHost(bar, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + if (typing || wide && covering) 8.dp else barHeight + LensOut * 2 + if (wide) 20.dp else 10.dp).widthIn(max = 480.dp))
         }
     }
     if (sharing) state.setup?.let { ShareDialog(it, state.on) { sharing = false } }

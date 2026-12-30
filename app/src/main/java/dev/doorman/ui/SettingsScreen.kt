@@ -16,6 +16,7 @@ import dev.doorman.BuildConfig
 import dev.doorman.CommandReceiver
 import dev.doorman.DoorState
 import dev.doorman.Link
+import dev.doorman.island.IslandLink
 
 @Composable
 fun SettingsScreen(state: DoorState, act: Act, around: Around, modifier: Modifier = Modifier, titled: Boolean = true, alerts: @Composable () -> Unit = {}) {
@@ -32,6 +33,14 @@ fun SettingsScreen(state: DoorState, act: Act, around: Around, modifier: Modifie
                 "Always on watch", "Doorman watches whenever it, its tile or Tasker switches the hotspot on. Turn this on if you also use Android's own switch. A quiet notification then always shows.",
                 state.prefs.alwaysOnWatch, { on -> act { alwaysOnWatch(on) } },
             )
+        }
+
+        Section("Essentials Island") {
+            when (around.island) {
+                IslandLink.Connected -> TapRow("Doorman is in the Brief", "Expand the Island and tap the Doorman card to switch the hotspot and see who's connected.", onClick = around.openIsland)
+                IslandLink.NotAllowed -> TapRow("Add Doorman to the Brief", "In Essentials, open Island, then Island apps, turn on Doorman and tap Allow.", onClick = around.openIsland)
+                IslandLink.NotInstalled -> TapRow("Get Essentials", "A free app whose Island can show the hotspot around the camera, from any screen.", onClick = around.openIsland)
+            }
         }
 
         Section("Tasker") {

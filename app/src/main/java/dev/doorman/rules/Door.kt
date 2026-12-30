@@ -14,14 +14,16 @@ const val FOREVER = Long.MAX_VALUE
 /** Off for less than this is the hotspot restarting, by itself or for new settings: the same session. */
 const val RESTART_GRACE = 2 * 60_000L
 
-/** A device nobody decided anything about is forgotten after this long. */
+/** A device nobody decided anything about is forgotten after this long, and so is a visit. */
 const val FORGET_AFTER = 30L * 24 * 60 * 60_000
+
+private const val MOST_VISITS = 500
 
 private const val MINUTE = 60_000L
 
 /**
- * One device, by its Wi-Fi address. Limits are in minutes; everything else is in milliseconds. "Seen", "asked", "quiet" and
- * "paused" go by the time of day, as they must survive the phone restarting.
+ * One device, by its Wi-Fi address. Limits are in minutes; everything else is in milliseconds. "Seen", "asked", "quiet",
+ * "paused" and "guest" go by the time of day, as they must survive the phone restarting.
  */
 @Serializable
 data class Device(
@@ -42,6 +44,8 @@ data class Device(
     val usedToday: Long = 0,
     val extraSession: Long = 0,
     val extraToday: Long = 0,
+    /** Allowed only until then: a guest. After it, it's as if nobody ever decided anything. */
+    val guestUntil: Long? = null,
 ) {
     val sessionLeft: Long? get() = sessionLimit?.let { it * MINUTE + extraSession - usedSession }
     val dayLeft: Long? get() = dayLimit?.let { it * MINUTE + extraToday - usedToday }
@@ -57,6 +61,12 @@ data class Device(
         else -> null
     }
 
+    /** Whether it may come in with *Allowed only*, apart from any [refusal]. */
+    fun allowed(now: Now): Boolean = standing == Standing.Allowed && (guestUntil == null || guestUntil > now.wall)
+
+    /** What's left of a guest's time; null for anyone else. */
+    fun guestLeft(now: Now): Long? = guestUntil?.takeIf { allowed(now) }?.let { it - now.wall }
+
     /** Whether forgetting it would lose something the person chose. */
     val chosen: Boolean get() = standing != Standing.New || name != null || sessionLimit != null || dayLimit != null || pausedUntil != null
 }
@@ -68,6 +78,12 @@ data class Tick(val elapsed: Long, val boot: Int)
 /** One evening out for the hotspot: from switched on to switched off, whatever restarts are in between. */
 @Serializable
 data class Session(val started: Tick, val wentOff: Tick? = null, val ends: Long? = null)
+
+/** One time that a device was connected, by the time of day; [to] is null while it's still here. */
+@Serializable
+data class Visit(val mac: String, val from: Long, val to: Long? = null) {
+    fun lasted(now: Now): Long = ((to ?: now.wall) - from).coerceAtLeast(0)
+}
 
 /** This moment, on both clocks. [midnight] is the next one, by the time of day. */
 data class Now(val elapsed: Long, val wall: Long, val boot: Int, val day: String, val midnight: Long)
@@ -86,6 +102,8 @@ data class Book(
     val session: Session? = null,
     /** *Allowed only* was chosen before Doorman knew who was connected: they still have to be let in. */
     val allowWhoIsHere: Boolean = false,
+    /** Who was here and when, the oldest first. */
+    val visits: List<Visit> = emptyList(),
 ) {
     fun with(device: Device) = copy(devices = devices + (device.mac to device))
 
@@ -98,7 +116,7 @@ data class Book(
  */
 fun Book.lists(now: Now): Lists {
     val refused = devices.values.filter { it.refusal(now) != null }.mapTo(sortedSetOf()) { it.mac }
-    val allowed = devices.values.filter { it.standing == Standing.Allowed && it.mac !in refused }.mapTo(sortedSetOf()) { it.mac }
+    val allowed = devices.values.filter { it.allowed(now) && it.mac !in refused }.mapTo(sortedSetOf()) { it.mac }
     return Lists(allowedOnly, allowed, refused)
 }
 
@@ -117,15 +135,34 @@ fun Book.tick(now: Now, seen: Set<String>? = null, resumed: Boolean = false): Bo
         var d = devices[mac] ?: Device(mac, firstSeen = now.wall)
         if (newDay) d = d.copy(usedToday = 0, extraToday = 0)
         if (mac in counted) d = d.copy(usedSession = d.usedSession + gap, usedToday = d.usedToday + today)
-        if (mac in here || mac in present) d = d.copy(lastSeen = now.wall)
+        // One that left while the app was away left at some moment after the last look.
+        if (mac in here || (mac in present && !resumed)) d = d.copy(lastSeen = now.wall)
+        if (d.guestUntil != null && d.guestUntil!! <= now.wall) d = d.copy(standing = if (d.standing == Standing.Allowed) Standing.New else d.standing, guestUntil = null)
         if (d.pausedUntil != null && d.pausedUntil!! <= now.wall) d = d.copy(pausedUntil = null)
         d
     }
     return copy(
         devices = all.filterValues { it.chosen || it.mac in here || now.wall - maxOf(it.lastSeen, it.askedAt) < FORGET_AFTER },
         present = here, tick = Tick(now.elapsed, now.boot), day = now.day,
+        visits = visits(now, here, all),
     )
 }
+
+/** Ends the visits of those who left and begins one for who came. A device that was only gone for a moment is still on the same one. */
+private fun Book.visits(now: Now, here: Set<String>, all: Map<String, Device>): List<Visit> {
+    val list = visits.mapTo(mutableListOf()) { v -> if (v.to == null && v.mac !in here) v.copy(to = maxOf(v.from, all[v.mac]?.lastSeen ?: v.from)) else v }
+    (here - list.filter { it.to == null }.mapTo(mutableSetOf()) { it.mac }).forEach { mac ->
+        val last = list.indexOfLast { it.mac == mac }
+        if (last >= 0 && now.wall - list[last].to!! in 0 until RESTART_GRACE) list[last] = list[last].copy(to = null) else list += Visit(mac, now.wall)
+    }
+    val kept = list.filter { it.to == null || now.wall - it.to < FORGET_AFTER }
+    // Only those that are over: one that goes on would begin again as if it had only just come.
+    var over = kept.size - MOST_VISITS
+    return kept.filter { it.to == null || over-- <= 0 }
+}
+
+/** Nobody can still be here: the phone restarted, or this is another session. When they left isn't known, only when they were last seen. */
+fun Book.nobodyHere(): Book = copy(present = emptySet(), visits = visits.map { v -> if (v.to == null) v.copy(to = maxOf(v.from, devices[v.mac]?.lastSeen ?: v.from)) else v })
 
 /** The hotspot is on. A new session, with everybody's session time back, unless it was only away for a moment. */
 fun Book.hotspotOn(now: Now): Book {
@@ -156,7 +193,9 @@ fun Book.nextDeadline(now: Now): Long? = buildList {
     session?.takeIf { it.started.boot == now.boot && it.wentOff == null }?.ends?.let { add(it) }
     devices.values.forEach { d ->
         if (d.mac in present && d.refusal(now) == null) d.left?.let { add(now.elapsed + it) }
-        d.pausedUntil?.takeIf { it != FOREVER }?.let { add(now.elapsed + it - now.wall) }
+        // What's past is already in [lists], also if nothing could be counted yet.
+        d.pausedUntil?.takeIf { it != FOREVER && it > now.wall }?.let { add(now.elapsed + it - now.wall) }
+        d.guestUntil?.takeIf { it > now.wall }?.let { add(now.elapsed + it - now.wall) }
     }
     // A new day gives time back, and a day's limit that reaches past midnight ends later than it looks.
     if (devices.values.any { it.dayLimit != null }) add(now.elapsed + now.midnight - now.wall)

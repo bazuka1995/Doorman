@@ -9,6 +9,8 @@ Doorman itself is under the [MIT licence](LICENSE). It contains work by others:
 | [Shizuku API](https://github.com/RikkaApps/Shizuku-API) | RikkaW | MIT |
 | [AndroidHiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass) | LSPosed | Apache 2.0 |
 | [ZXing](https://github.com/zxing/zxing), for the QR code | ZXing authors | Apache 2.0 |
+| The provider SDK of the [Essentials](https://github.com/sameerasw/essentials) Island (`com.sameerasw.island`), copied unchanged | Sameera Sandakelum | MIT |
+| [Gson](https://github.com/google/gson), which that SDK uses | Google | Apache 2.0 |
 | AndroidX, Jetpack Compose, Kotlin and its libraries | Google, JetBrains | Apache 2.0 |
 
 [Delta](https://github.com/supershadoe/delta) showed that a hotspot can be managed through Shizuku. None of its code is in here.

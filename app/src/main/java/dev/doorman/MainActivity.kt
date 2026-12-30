@@ -25,6 +25,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.sameerasw.island.sdk.IslandSchema
+import dev.doorman.island.islandLink
 import dev.doorman.hotspot.openShizuku
 import dev.doorman.ui.Around
 import dev.doorman.ui.DoormanTheme
@@ -92,6 +94,11 @@ class MainActivity : ComponentActivity() {
             notifications = { startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) },
             awake = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
             mayNotify = getSystemService(NotificationManager::class.java).areNotificationsEnabled(),
+            island = islandLink(this),
+            openIsland = {
+                val essentials = IslandSchema.ALLOWED_HOSTS.firstNotNullOfOrNull { packageManager.getLaunchIntentForPackage(it) }
+                if (essentials != null) runCatching { startActivity(essentials) } else web("https://github.com/sameerasw/essentials")
+            },
         )
     }
 
