@@ -8,12 +8,14 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import dev.doorman.hotspot.Power
 import dev.doorman.rules.Device
+import dev.doorman.ui.paint
 
 /** All notifications. Each kind has a channel of its own, so that one can be silenced without the others. */
-class Notices(private val context: Context) {
+class Notices(private val context: Context, private val phoneColours: () -> Boolean) {
     private val manager = context.getSystemService(NotificationManager::class.java)
 
     fun makeChannels() = manager.createNotificationChannels(listOf(
@@ -26,7 +28,7 @@ class Notices(private val context: Context) {
 
     private fun make(channel: String) = NotificationCompat.Builder(context, channel)
         .setSmallIcon(R.drawable.ic_door)
-        .setColor(0xFF12463B.toInt())
+        .setColor(paint(context, phoneColours()).leaf.toArgb())
         .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
 
     /** The address is part of the intent's data: Android takes two intents that only differ in their extras for the same one. */
@@ -35,7 +37,7 @@ class Notices(private val context: Context) {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    fun watchKey(s: DoorState): List<Any?> = listOf(s.power, s.busy, s.connected.size, s.book.allowedOnly, s.book.session?.ends, s.problem, s.link)
+    fun watchKey(s: DoorState): List<Any?> = listOf(s.power, s.busy, s.connected.size, s.book.allowedOnly, s.book.session?.ends, s.problem, s.link, s.prefs.phoneColours)
 
     fun watch(s: DoorState): Notification = make("watch").apply {
         setOngoing(true); setOnlyAlertOnce(true); setSilent(true)

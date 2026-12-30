@@ -131,10 +131,6 @@ fun Modifier.behindGlass(b: Behind, paper: Color, room: Dp) = onGloballyPosition
 /** Which page is shown, also halfway: 0.5 is between the first and the second. */
 val PagerState.place get() = currentPage + currentPageOffsetFraction
 
-private val Top = Color(0xFF1F6455)
-private val Low = Color(0xFF0C362D)
-private val Quiet = Color(0xFFA3D3C3)
-
 /** How far the lens sticks out of the bar. */
 val LensOut = 13.dp
 
@@ -145,6 +141,7 @@ val LensOut = 13.dp
 @Composable
 fun GlassBar(tabs: List<Tab>, pager: PagerState, behind: Behind, onTab: (Int) -> Unit, modifier: Modifier = Modifier, canDrag: Boolean = true, up: FocusRequester = FocusRequester.Default) {
     val scope = rememberCoroutineScope()
+    val paint = LocalPaint.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val dark = MaterialTheme.colorScheme.background.luminance() < .5f
     val shader = remember { runCatching { RuntimeShader(GLASS) }.onFailure { Log.add("no glass: ${it.brief()}") }.getOrNull() }
@@ -188,7 +185,7 @@ fun GlassBar(tabs: List<Tab>, pager: PagerState, behind: Behind, onTab: (Int) ->
                     drawLayer(strip)
                 }
             }
-            .background(Brush.verticalGradient(listOf(Top, Low)), CircleShape)
+            .background(Brush.verticalGradient(listOf(paint.barTop, paint.barLow)), CircleShape)
             .draggable(drag, Orientation.Horizontal, enabled = canDrag, reverseDirection = rtl, onDragStopped = { speed ->
                 // The page the lens would glide to.
                 val to = (pager.place + (speed / 2500f).coerceIn(-.5f, .5f)).roundToInt().coerceIn(tabs.indices)
@@ -213,7 +210,7 @@ fun GlassBar(tabs: List<Tab>, pager: PagerState, behind: Behind, onTab: (Int) ->
                     // The name shows under the open one; the others are only their picture, in the middle.
                     var name by remember { mutableIntStateOf(0) }
                     Box(Modifier.graphicsLayer { translationY = (1 - near()) * name / 2f }) {
-                        Icon(t.icon, null, Modifier.graphicsLayer { alpha = 1 - near() }, Quiet)
+                        Icon(t.icon, null, Modifier.graphicsLayer { alpha = 1 - near() }, paint.quiet)
                         Icon(t.icon, null, Modifier.graphicsLayer { alpha = near() }, Color.White)
                     }
                     Text(t.label, Modifier.clearAndSetSemantics {}.onSizeChanged { name = it.height }.graphicsLayer { alpha = near() }, Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

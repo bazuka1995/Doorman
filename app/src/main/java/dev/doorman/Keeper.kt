@@ -517,6 +517,7 @@ class Keeper(
 
     fun alwaysOnWatch(on: Boolean) = turn { prefs = prefs.copy(alwaysOnWatch = on); save(); outside.watch(on || _state.value.on) }
     fun commands(on: Boolean) = turn { prefs = prefs.copy(commands = on); save() }
+    fun phoneColours(on: Boolean) = turn { prefs = prefs.copy(phoneColours = on); save() }
     fun changeToken() = turn { prefs = prefs.copy(token = newToken()); save() }
     fun dismissProblem() = turn { if (_state.value.problem == Problem.NeedsRestart) dismissed = leaving.keys; if (_state.value.problem == Problem.CantStop) restartAsked = null; problem(null) }
 }

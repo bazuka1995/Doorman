@@ -35,11 +35,12 @@ fun ShareCode(setup: Setup, on: Boolean) = Column(Modifier.fillMaxWidth().vertic
     val code = remember(setup) {
         runCatching { Encoder.encode(qrText(setup.name, setup.password, setup.security, setup.hidden), ErrorCorrectionLevel.M, mapOf(EncodeHintType.CHARACTER_SET to "UTF-8")).matrix }.getOrNull()
     }
+    val ink = LocalPaint.current.deep
     // Always dark on white, as some cameras can't read it the other way round.
     if (code != null) Canvas(Modifier.widthIn(max = 260.dp).fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.medium).background(Color.White).semantics { contentDescription = "QR code to join the hotspot" }) {
         val cell = size.width / (code.width + 6)
         for (y in 0 until code.height) for (x in 0 until code.width) if (code.get(x, y).toInt() == 1)
-            drawRect(Color(0xFF0A2A22), Offset((x + 3) * cell, (y + 3) * cell), Size(cell + .6f, cell + .6f))
+            drawRect(ink, Offset((x + 3) * cell, (y + 3) * cell), Size(cell + .6f, cell + .6f))
     }
     SelectionContainer {
         Column(Modifier.padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {

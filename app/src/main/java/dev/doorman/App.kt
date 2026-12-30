@@ -28,7 +28,7 @@ import java.util.concurrent.Executors
 class App : Application(), Outside {
     lateinit var keeper: Keeper private set
     lateinit var link: LinkSource private set
-    val notices by lazy { Notices(this) }
+    val notices by lazy { Notices(this) { keeper.state.value.prefs.phoneColours } }
     val makers = Makers { assets.open("makers.bin") }
 
     /** Whether the app is in view: then the screen says what's wrong, and no notification has to. */

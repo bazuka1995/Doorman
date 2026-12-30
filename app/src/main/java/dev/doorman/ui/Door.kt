@@ -64,6 +64,7 @@ fun Door(on: Boolean, busy: Boolean, people: Int, enabled: Boolean, onToggle: (B
     val frame = MaterialTheme.colorScheme.surfaceContainerHighest
     val edge = MaterialTheme.colorScheme.outlineVariant
     val ground = MaterialTheme.colorScheme.background
+    val paint = LocalPaint.current
     val state = when { busy -> "One moment"; on && people == 1 -> "On, 1 device connected"; on -> "On, $people devices connected"; else -> "Off" }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
@@ -92,7 +93,7 @@ fun Door(on: Boolean, busy: Boolean, people: Int, enabled: Boolean, onToggle: (B
                     rotationY = -68f * open
                     cameraDistance = 9f * density
                 },
-            ) { leaf(open) }
+            ) { leaf(open, paint) }
         }
         // The light on the floor outside.
         Canvas(Modifier.size(width * 1.12f, 26.dp)) {
@@ -106,9 +107,9 @@ fun Door(on: Boolean, busy: Boolean, people: Int, enabled: Boolean, onToggle: (B
     }
 }
 
-private fun DrawScope.leaf(open: Float) {
-    val shade = lerp(Bottle, Color(0xFF0C322A), open.coerceIn(0f, 1f))
-    val line = Color(0xFF2B7361)
+private fun DrawScope.leaf(open: Float, paint: Paint) {
+    val shade = lerp(paint.leaf, paint.leafOpen, open.coerceIn(0f, 1f))
+    val line = paint.line
     drawPath(arch(size), shade)
     val gap = size.width * .13f
     // Two panels: the upper one follows the arch.
@@ -121,6 +122,6 @@ private fun DrawScope.leaf(open: Float) {
     val stroke = Stroke(1.5.dp.toPx())
     drawPath(top, line, style = stroke)
     drawRoundRect(line, Offset(gap, size.height * .64f), Size(size.width - 2 * gap, size.height * .28f), CornerRadius(3.dp.toPx()), stroke)
-    drawCircle(Color(0xFF0A2A22), 7.dp.toPx(), Offset(size.width - gap * .52f, size.height * .6f + 1.dp.toPx()))
+    drawCircle(paint.deep, 7.dp.toPx(), Offset(size.width - gap * .52f, size.height * .6f + 1.dp.toPx()))
     drawCircle(Lamp, 5.5.dp.toPx(), Offset(size.width - gap * .52f, size.height * .6f))
 }

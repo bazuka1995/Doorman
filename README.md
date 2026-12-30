@@ -18,7 +18,10 @@ It needs [Shizuku](https://shizuku.rikka.app/), as Android keeps the hotspot's c
 - **A timer** that switches the hotspot off, with 15 minutes more if you need them.
 - **All the hotspot's settings:** name, password, security, hidden, band, channel, how many devices, switching off by itself, and a QR code to join.
 - **In the Essentials Island:** a card in the Brief with the hotspot's switch, the time left and who's connected.
+- **Your phone's colours:** Doorman takes them from your wallpaper, the door too. For its own green, turn off *Settings › Use the phone's colours*.
 - **Tasker** can switch it on and off, change who can join and set the timer (Settings › Tasker).
+
+<img src="docs/pictures/colours.png" alt="Doorman with four wallpapers: rose, blue in the dark, sand and grey">
 
 ## Install
 

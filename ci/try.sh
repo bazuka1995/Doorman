@@ -73,6 +73,9 @@ page left; see "Joining"; picture hotspot
 page left; see "On watch"; picture settings
 page right; page right; see "2 devices connected"
 grep -q "no glass" <<< "$(adb logcat -d)" && fail "the glass"
+echo "== The phone's colours change while Doorman is open"
+adb shell "settings put secure theme_customization_overlay_packages '{\"android.theme.customization.system_palette\":\"B3265E\",\"android.theme.customization.accent_color\":\"B3265E\",\"android.theme.customization.color_source\":\"preset\",\"android.theme.customization.theme_style\":\"TONAL_SPOT\"}'"
+sleep 6; crashed; see "2 devices connected"; picture rose
 echo "== The app goes away and comes back"
 adb shell input keyevent HOME; sleep 3
 adb shell pidof $P >/dev/null || fail "the app, still running"

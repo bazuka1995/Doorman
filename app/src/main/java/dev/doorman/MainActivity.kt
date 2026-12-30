@@ -47,8 +47,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            DoormanTheme {
-                val state by app.keeper.state.collectAsStateWithLifecycle()
+            val state by app.keeper.state.collectAsStateWithLifecycle()
+            DoormanTheme(phoneColours = state.prefs.phoneColours) {
                 val now by produceState(now(this), state) {
                     repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { value = now(this@MainActivity); delay(5_000) } }
                 }

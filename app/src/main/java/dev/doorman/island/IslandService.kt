@@ -80,7 +80,7 @@ class IslandService : ComposeIslandProviderService() {
         val info = hostInfoState.value
         val density = LocalDensity.current
         val side = with(density) { (info?.expandedPaddingPx ?: 0).toDp() }.takeIf { it > 0.dp }?.coerceIn(8.dp, 32.dp) ?: 16.dp
-        DoormanTheme(info?.darkTheme ?: true) {
+        DoormanTheme(info?.darkTheme ?: true, state.prefs.phoneColours) {
             Column(
                 Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
                     .onSizeChanged { host?.resize(itemKey, it.height) }.islandSnapshot { host?.snapshot(itemKey, it) }

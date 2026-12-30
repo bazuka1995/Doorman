@@ -1,5 +1,6 @@
 package dev.doorman.ui
 
+import android.content.Context
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -8,9 +9,16 @@ import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -68,12 +76,41 @@ private val type = Typography().run {
 /** Times and counts that change shouldn't make the text beside them jump. */
 val TextStyle.numbers get() = copy(fontFeatureSettings = "tnum")
 
-/** Doorman's own colours, not the wallpaper's: the door has to look like a door, and brick red only ever means refused. */
+/** What the door, the bar and the notifications are painted with, as Material has no roles for a door. The same in the light and in the dark. */
+class Paint(val leaf: Color, val leafOpen: Color, val line: Color, val barTop: Color, val barLow: Color, val quiet: Color, val deep: Color)
+
+private val green = Paint(Bottle, Color(0xFF0C322A), Color(0xFF2B7361), Color(0xFF1F6455), Color(0xFF0C362D), Color(0xFFA3D3C3), Color(0xFF0A2A22))
+
+/** The dark shades of the phone's main colour. White on the lightest of them, and the last on white, can always be read. */
+private fun phonePaint(context: Context): Paint {
+    fun shade(id: Int) = Color(context.getColor(id))
+    val bar = shade(android.R.color.system_accent1_600); val low = shade(android.R.color.system_accent1_800)
+    return Paint(shade(android.R.color.system_accent1_700), low, bar, bar, low, shade(android.R.color.system_accent1_200), shade(android.R.color.system_accent1_900))
+}
+
+fun paint(context: Context, phoneColours: Boolean) = if (phoneColours) phonePaint(context) else green
+
+val LocalPaint = staticCompositionLocalOf { green }
+
+/** The page a bit darker than the cards on it, as in Android's own Settings and in Doorman's own colours. */
+private fun ColorScheme.asPages(dark: Boolean): ColorScheme =
+    if (dark) this else copy(background = surfaceContainer, surface = surfaceContainer, surfaceContainer = surfaceBright)
+
+/** What Android makes of the wallpaper. Only tests put another in its place, as they have no wallpaper. */
+val LocalWallpaper = staticCompositionLocalOf<(Context, Boolean) -> ColorScheme> { { context, dark -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context) } }
+
+/** With [phoneColours] the colours Android makes of the wallpaper, or else Doorman's own green. The lamp behind the door is always warm: it says that the hotspot is on. */
 @Composable
-fun DoormanTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    val colors: ColorScheme = if (darkTheme) dark else light
-    MaterialExpressiveTheme(
-        colorScheme = colors, typography = type, motionScheme = MotionScheme.standard(), content = content,
-        shapes = Shapes(small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(22.dp), extraLarge = RoundedCornerShape(28.dp)),
-    )
+fun DoormanTheme(darkTheme: Boolean = isSystemInDarkTheme(), phoneColours: Boolean = false, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val config = LocalConfiguration.current
+    val wallpaper = LocalWallpaper.current
+    val colors = remember(context, config, darkTheme, phoneColours) { if (phoneColours) wallpaper(context, darkTheme).asPages(darkTheme) else if (darkTheme) dark else light }
+    val paint = remember(context, config, phoneColours) { paint(context, phoneColours) }
+    CompositionLocalProvider(LocalPaint provides paint) {
+        MaterialExpressiveTheme(
+            colorScheme = colors, typography = type, motionScheme = MotionScheme.standard(), content = content,
+            shapes = Shapes(small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(22.dp), extraLarge = RoundedCornerShape(28.dp)),
+        )
+    }
 }

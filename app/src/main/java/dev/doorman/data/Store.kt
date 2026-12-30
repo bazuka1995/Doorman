@@ -17,6 +17,8 @@ data class Prefs(
     val token: String = newToken(),
     /** Whether Android's own lists were read into the book once, so that nothing set by another app is lost. */
     val imported: Boolean = false,
+    /** The colours Android makes of the wallpaper, or else Doorman's own green. */
+    val phoneColours: Boolean = true,
 )
 
 @Serializable

@@ -91,7 +91,7 @@ A broadcast to `dev.doorman.COMMAND` with `token` and `do`: `on`, `off`, `toggle
 
 An idea of its own: a front door. A bottle-green door in an arched frame is the on/off button. Switched on, it swings open and warm light falls out; the number of people inside stands in the light. Everything else is quiet.
 
-- Colours: bottle green `#12463B`, lamp light `#FFC857`, plaster `#EEF2EC`, night `#0B1F1A`, brick `#B3412E` only for refusing. Light and dark. Not Material You: the door needs its colours.
+- Colours: bottle green `#12463B`, lamp light `#FFC857`, plaster `#EEF2EC`, night `#0B1F1A`, brick `#B3412E` only for refusing. Light and dark. Not Material You: the door needs its colours. (Changed on 30 Dec 2026, as the developer asked: the phone's colours are the default, the door and bar included, and these are what you get with that turned off. The lamp light always stays.)
 - Headings in Bricolage Grotesque, everything else in the phone's own font, numbers with even widths.
 - Words: *Everyone* / *Allowed only*, *At the door*, *Connected*, *Not let in*. Buttons say what happens.
 - Folded: the door, then the switch, then people, with *Door*, *Hotspot* and *Settings* at the bottom. Unfolded: the door stays left, the rest opens on the right, split on the fold.
