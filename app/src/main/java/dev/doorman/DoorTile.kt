@@ -1,0 +1,52 @@
+package dev.doorman
+
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.Build
+import android.service.quicksettings.Tile
+import android.service.quicksettings.TileService
+import dev.doorman.hotspot.Power
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+/** The hotspot in quick settings. */
+class DoorTile : TileService() {
+    private var scope: CoroutineScope? = null
+
+    override fun onStartListening() {
+        scope?.cancel()
+        scope = CoroutineScope(Dispatchers.Main + Job()).also { it.launch { app.keeper.state.collect(::show) } }
+    }
+
+    override fun onStopListening() { scope?.cancel(); scope = null }
+
+    private fun show(s: DoorState) {
+        val tile = qsTile ?: return
+        val on = s.on || s.power == Power.TurningOn
+        tile.state = if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.label = getString(R.string.tile)
+        tile.subtitle = when {
+            s.link != Link.Ready && s.link != Link.Checking -> "Shizuku isn't ready"
+            s.busy || s.power == Power.TurningOn || s.power == Power.TurningOff -> "One moment"
+            !on -> "Off"
+            s.connected.size == 1 -> "1 device"
+            else -> "${s.connected.size} devices"
+        }
+        tile.updateTile()
+    }
+
+    override fun onClick() = unlockAndRun {
+        app.scope.launch {
+            if (app.ready()) app.keeper.toggle() else open()
+        }
+    }
+
+    private fun open() {
+        val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(PendingIntent.getActivity(this, 1, intent, PendingIntent.FLAG_IMMUTABLE))
+        else @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated") startActivityAndCollapse(intent)
+    }
+}

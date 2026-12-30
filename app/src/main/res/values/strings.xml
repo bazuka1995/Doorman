@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Doorman</string>
+    <string name="tile">Doorman</string>
+    <string name="channel_watch">On watch</string>
+    <string name="channel_ask">Someone wants to join</string>
+    <string name="channel_problem">Problems</string>
+</resources>

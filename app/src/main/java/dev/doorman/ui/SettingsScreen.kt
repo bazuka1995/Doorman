@@ -1,0 +1,64 @@
+package dev.doorman.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import dev.doorman.BuildConfig
+import dev.doorman.CommandReceiver
+import dev.doorman.DoorState
+import dev.doorman.Link
+
+@Composable
+fun SettingsScreen(state: DoorState, act: Act, around: Around, modifier: Modifier = Modifier) {
+    var handing by rememberSaveable { mutableStateOf(false) }
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 32.dp)) {
+        Text("Settings", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+
+        Section("On watch") {
+            if (!around.mayNotify) TapRow("Allow notifications", "Without them, nobody is asked about when they want to join.", MaterialTheme.colorScheme.error, around.notifications)
+            if (!around.awake) TapRow("Let Doorman work while the phone sleeps", "Otherwise Android may stop it, and limits run over.", MaterialTheme.colorScheme.error, around.stayAwake)
+            SwitchRow(
+                "Always on watch", "Doorman watches whenever it, its tile or Tasker switches the hotspot on. Turn this on if you also use Android's own switch. A quiet notification then always shows.",
+                state.prefs.alwaysOnWatch, { on -> act { alwaysOnWatch(on) } },
+            )
+        }
+
+        Section("Tasker") {
+            SwitchRow("Take commands", "From Tasker, or another app that knows the token.", state.prefs.commands, { on -> act { commands(on) } })
+            if (state.prefs.commands) Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("In Tasker, use Send Intent with target Broadcast Receiver, and:", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                SelectionContainer {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Fact("Action", CommandReceiver.ACTION); Fact("Package", BuildConfig.APPLICATION_ID); Fact("Class", CommandReceiver::class.java.name)
+                        Fact("Extra", "token:${state.prefs.token}"); Fact("Extra", "do:on")
+                    }
+                }
+                Text("Instead of on: off, toggle, everyone, allowed, or timer with a third extra such as minutes:30.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton({ around.copy("Doorman token", state.prefs.token) }) { Text("Copy token") }
+                    TextButton({ act { changeToken() } }) { Text("Make a new token") }
+                }
+            }
+        }
+
+        Section("If something's wrong") {
+            TapRow("Share report", "What Doorman did and what this phone can do. No names or passwords, and only the ends of addresses.", onClick = around.shareReport)
+            HorizontalDivider(Modifier.padding(horizontal = 18.dp))
+            TapRow("Shizuku", when (state.link) { Link.Ready -> "Ready"; Link.Checking -> "Checking"; Link.NotInstalled -> "Not installed"; Link.NotRunning -> "Not running"; Link.NotAllowed -> "Doorman isn't allowed yet" }, onClick = around.openShizuku)
+        }
+
+        Section("Before you remove Doorman") {
+            TapRow("Hand back to Android", "Forgets every device and lets everyone in. Otherwise blocked devices stay blocked, and Allowed only stays on, with nothing to show why.", MaterialTheme.colorScheme.error) { handing = true }
+        }
+        Text("Doorman ${BuildConfig.VERSION_NAME}", Modifier.padding(top = 24.dp, start = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (handing) Confirm("Hand back to Android?", "All names, limits and blocked or allowed devices are forgotten, and anyone with the password can join.", "Hand back", { handing = false }) { act { handBack() } }
+}

@@ -1,0 +1,108 @@
+package dev.doorman.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import dev.doorman.DoorState
+import dev.doorman.data.Makers
+import dev.doorman.rules.*
+
+@Composable
+fun DeviceScreen(d: Device, state: DoorState, now: Now, makers: Makers, act: Act, onBack: () -> Unit, modifier: Modifier = Modifier) {
+    val here = d.mac in state.book.present
+    val refused = d.refusal(now)
+    var renaming by rememberSaveable(d.mac) { mutableStateOf(false) }
+    var forgetting by rememberSaveable(d.mac) { mutableStateOf(false) }
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 32.dp)) {
+        IconButton(onBack, Modifier.offset(x = (-12).dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(d.title(makers), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+            IconButton({ renaming = true }) { Icon(Icons.Rounded.Edit, "Rename") }
+        }
+        Text(
+            d.refusedBecause(now) ?: when { here && d.standing == Standing.Allowed -> "Connected, always allowed"; here -> "Connected"; d.standing == Standing.Allowed -> "Allowed, not here now"; else -> "Not here now" },
+            style = MaterialTheme.typography.bodyLarge, color = if (refused != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        FlowRow(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            when (refused) {
+                Refusal.Blocked -> Button({ act { unblock(d.mac) } }) { Text("Unblock") }
+                Refusal.Paused -> Button({ act { resume(d.mac) } }) { Text("Resume") }
+                Refusal.SessionOver, Refusal.DayOver -> Button({ act { moreTime(d.mac, 15) } }) { Text("Give 15 more minutes") }
+                null -> if (d.standing == Standing.New) Button({ act { allow(d.mac) } }) { Text("Always allow") }
+            }
+            if (refused != Refusal.Blocked) OutlinedButton({ act { block(d.mac) } }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Block") }
+        }
+        if (refused != null) Text(
+            "When it's let in again, connect again on the device itself: a hotspot can't call it back.",
+            Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        if (refused == null) Section("Pause", note = "Disconnects it, and lets it back in after:") {
+            FlowRow(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(15 to "15 min", 60 to "1 h", null to "Until I resume it").forEach { (m, label) -> AssistChip({ act { pause(d.mac, m) } }, { Text(label) }) }
+            }
+        }
+
+        Section("Time limits", note = if (state.book.allowedOnly) null else "With Everyone, a device that changes its address gets fresh time. Allowed only prevents that.") {
+            Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                val usual = listOf(30, 60, 120)
+                Lines("Each session", "Since the hotspot was switched on. Used ${time(d.usedSession)}${d.sessionLeft?.let { ", ${left(it.coerceAtLeast(0))} left" } ?: ""}")
+                MinuteChoices(d.sessionLimit, "No limit", usual, { m -> act { limits(d.mac, m, d.dayLimit) } }, Modifier.padding(top = 6.dp))
+                HorizontalDivider(Modifier.padding(vertical = 14.dp))
+                Lines("Each day", "Used ${time(d.usedToday)} today${d.dayLeft?.let { ", ${left(it.coerceAtLeast(0))} left" } ?: ""}")
+                MinuteChoices(d.dayLimit, "No limit", usual, { m -> act { limits(d.mac, d.sessionLimit, m) } }, Modifier.padding(top = 6.dp))
+                if (d.left != null && refused == null) TextButton({ act { moreTime(d.mac, 15) } }, Modifier.padding(top = 6.dp)) { Text("Give 15 more minutes") }
+            }
+        }
+
+        Section("About this device") {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (d.name != null && d.hostName != null) Fact("Calls itself", d.hostName)
+                Fact("IP address", if (here) d.ip ?: "None yet" else "Only while connected")
+                Fact("Wi-Fi address", d.mac)
+                Text(addressNote(d.mac, makers), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        TextButton({ forgetting = true }, Modifier.padding(top = 16.dp)) { Text("Forget this device") }
+    }
+    if (renaming) Rename(d.name ?: d.hostName ?: "", { renaming = false }) { n -> renaming = false; act { rename(d.mac, n) } }
+    if (forgetting) Confirm(
+        "Forget this device?", "Its name, limits and whether it's allowed or blocked are gone. " + if (state.book.allowedOnly) "It has to ask to join again." else "It can join with the password.",
+        "Forget", { forgetting = false },
+    ) { act { forget(d.mac) }; onBack() }
+}
+
+@Composable
+fun Fact(label: String, value: String) = Column {
+    Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(value, style = MaterialTheme.typography.bodyLarge.numbers)
+}
+
+@Composable
+private fun Rename(old: String, onClose: () -> Unit, onName: (String) -> Unit) {
+    var name by rememberSaveable { mutableStateOf(old) }
+    AlertDialog(
+        onClose, { TextButton({ onName(name) }) { Text("Save") } }, dismissButton = { TextButton(onClose) { Text("Cancel") } },
+        title = { Text("Name this device") },
+        text = {
+            OutlinedTextField(name, { name = it.take(40) }, singleLine = true, label = { Text("Name") },
+                keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { onName(name) }))
+        },
+    )
+}
