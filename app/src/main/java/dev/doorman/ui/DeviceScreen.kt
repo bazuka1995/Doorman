@@ -29,7 +29,7 @@ fun DeviceScreen(d: Device, state: DoorState, now: Now, makers: Makers, act: Act
     val refused = d.refusal(now)
     var renaming by rememberSaveable(d.mac) { mutableStateOf(false) }
     var forgetting by rememberSaveable(d.mac) { mutableStateOf(false) }
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 32.dp)) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 32.dp + LocalRoom.current)) {
         alerts()
         IconButton(onBack, Modifier.offset(x = (-12).dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
         Row(verticalAlignment = Alignment.CenterVertically) {

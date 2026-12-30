@@ -8,16 +8,15 @@ The [design](docs/superpowers/specs/2026-12-30-doorman-design.md) says what was 
 - They asked for a timer (whole hotspot and per device) and a switch between everyone and allowed only. They don't want data limits per device.
 
 ## Status (30 Dec 2026)
-**Never tried on a phone.** Rules, keeper and screens have unit tests; Android's hidden classes are tested against the real ones of Android 13 and 16 (`SystemHotspotTest`) and
+**On the phone, switching the hotspot on and off works** (tried by the developer). Nothing else has been tried there yet: no other device has joined so far. Rules, keeper and screens have unit tests; Android's hidden classes are tested against the real ones of Android 13 and 16 (`SystemHotspotTest`) and
 were read in the source of 17. The emulator only has a pretend hotspot (debug build, `setprop debug.doorman.pretend 1`).
 
-To try first, in this order, as each depends on the one before:
-1. Shizuku's question appears, and the door opens and closes the hotspot.
-2. The report's `Can:` line says `canRefuse=true`. If not, no device can be refused, and nothing in the lists may be written.
-3. With *Allowed only*, an unknown device leads to a question.
-4. *Block* drops a device within a few seconds while others stay.
-5. After *Allow* it can join.
-6. A 1 minute limit ends on time with the screen off.
+To try first, in this order, as each depends on the one before (Shizuku and the door itself work):
+1. The report's `Can:` line says `canRefuse=true`. If not, no device can be refused, and nothing in the lists may be written.
+2. With *Allowed only*, an unknown device leads to a question.
+3. *Block* drops a device within a few seconds while others stay.
+4. After *Allow* it can join.
+5. A 1 minute limit ends on time with the screen off.
 
 Then: blocking after a password change; whether Android's own hotspot screen keeps the lists; the tile after a restart of the phone; Data Saver; Tasker with the app closed; the QR code of a WPA3 hotspot on an iPhone (`T:SAE`; if it fails, try `T:WPA;R:1`).
 The person can share a report (Settings), which has the last 300 log lines and the last crash.
@@ -27,7 +26,7 @@ The person can share a report (Settings), which has the last 300 log lines and t
 - `Keeper.kt`: everything that happens passes here, one after the other on one thread (`turn`). `settle` makes Android's lists, the alarm and the file follow the book.
 - `hotspot/Hotspot.kt`: what the keeper needs of a hotspot. `SystemHotspot.kt`: the real one. `ShizukuLink.kt`: whether Shizuku is ready.
 - `App.kt`, `WatchService.kt`, `Notices.kt`, `Receivers.kt`, `DoorTile.kt`: the outside. `Report.kt`, `Log.kt`: finding out what happened.
-- `ui/`: `Frame.kt` puts the screens together (from 600 dp the door stays left, split on the fold; the same screens move between both layouts, or folding closed an open question), `Door.kt` draws the door.
+- `ui/`: `Frame.kt` puts the screens together: pages to swipe between (from 600 dp the door stays left, split on the fold; the same screens move between both layouts, or folding closed an open question), `Door.kt` draws the door, `Glass.kt` the bar with the lens.
 - `src/debug` and `src/release` each have a `Parts.kt`: only the debug build has the pretend hotspot.
 
 ## Why it's like this
@@ -51,8 +50,15 @@ The person can share a report (Settings), which has the last 300 log lines and t
 - **R8 only leaves out what isn't used** (49 MB of icons otherwise): nothing is renamed. The emulator opens the release build before it's published.
 - **Shizuku's own service classes aren't used** (a process as Shell): one that was tried in the sources can't get these managers.
 
+- **The bar at the bottom** (`Glass.kt`) is how the developer wanted it, by a picture: a solid bar with a larger lens of clear glass over the open page. A shader bends what's behind (`Behind`, the page as it was
+  just drawn, and the bar itself). The lens goes by the pager, so it follows a finger, and by springs of its own (`Follower`); Compose's `Animatable` stands still while its goal moves. No library was used.
+- **Pages know how much of them lies behind the bar** (`LocalRoom`), and fade out there. A new screen has to add it to its bottom padding.
+- **All pages always exist** (`beyondViewportPageCount`): one that the pager puts aside for later use can't be moved to the other layout, and unfolding then crashed the app. `FoldTest` covers it. A text can so be found twice in tests; `tab("Hotspot")` finds the tab.
+- **While typing the page really ends above the keyboard**, not only with room at its end, or the field isn't scrolled into view. The bar is hidden then, and changing pages takes the focus away.
+- **With a keyboard**, Down from a page's end goes to the bar and Up goes back (`toBar`, `toPage`); what has the focus is scrolled out from behind the bar. A tap in the fade beside the bar does nothing.
+
 ## Building and releasing
-- `ANDROID_HOME=… ./gradlew testDebugUnitTest`; `recordRoborazziDebug` also draws every screen into `app/build/outputs/roborazzi/`: look at them. The README's pictures are copies of those.
+- `ANDROID_HOME=… ./gradlew testDebugUnitTest`; `recordRoborazziDebug` also draws every screen into `app/build/outputs/roborazzi/`: look at them (`robolectric.pixelCopyRenderMode` is what makes the glass show). `moving-0` to `4` are the lens on its way. `ci/try.sh` prints small pictures from the emulator into the log (`SHOT name base64`). The README's pictures are copies of those.
 - Every push to `main` that touches the app runs the tests, uses it on an emulator (`ci/try.sh`) and, if both pass, publishes `Doorman.apk`. Put `[skip ci]` in the message for notes.
 - The version is the number of commits, so never rewrite `main`.
 - The signing key is only in the secret `DOORMAN_KEYSTORE` (base64 of a PKCS12 file, alias `doorman`) and in the file the developer was given on 30 Dec 2026. Without the secret a push is only tested. The workflow refuses any other key (`KEY_SHA256`).

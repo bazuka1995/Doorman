@@ -1,7 +1,16 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package dev.doorman.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.Settings
@@ -13,8 +22,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.*
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.doorman.DoorState
 import dev.doorman.Problem
@@ -22,12 +38,21 @@ import dev.doorman.data.Makers
 import dev.doorman.rules.Now
 import dev.doorman.rules.tick
 import dev.doorman.title
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 
 enum class Tab(val label: String, val icon: ImageVector) {
     Door("Door", Icons.Rounded.MeetingRoom), Hotspot("Hotspot", Icons.Rounded.WifiTethering), Settings("Settings", Icons.Rounded.Settings)
 }
 
-/** Folded: one screen at a time. Unfolded: the door stays left, and the rest opens on the right, split on the fold. */
+/** How much of the bottom of a page lies behind the glass bar, so that its end can be scrolled out from under it. */
+val LocalRoom = compositionLocalOf { 0.dp }
+
+/** What the pages lie on, as the glass has to see that too. */
+private val LocalPaper = compositionLocalOf { Color.Unspecified }
+
+/** Folded: three pages to swipe between. Unfolded: the door stays left, and the rest opens on the right, split on the fold. */
 @Composable
 fun Frame(state: DoorState, now: Now, makers: Makers, act: Act, around: Around, drafts: Drafts = remember { Drafts() }, startTab: Tab = Tab.Door, startDevice: String? = null) {
     var tab by rememberSaveable { mutableStateOf(startTab) }
@@ -37,7 +62,6 @@ fun Frame(state: DoorState, now: Now, makers: Makers, act: Act, around: Around, 
     val shown = remember(state, now) { if (state.on) state.copy(book = state.book.tick(now)) else state }
     val device = open?.let { shown.book.devices[it] }
     val places = rememberSaveableStateHolder()
-    BackHandler(open != null || tab != Tab.Door) { if (open != null) open = null else tab = Tab.Door }
 
     val home = @Composable { m: Modifier -> HomeScreen(shown, now, makers, act, around, { open = it }, { sharing = true }, m) }
     // Unfolded, the door is always beside it and says what's wrong.
@@ -61,34 +85,81 @@ fun Frame(state: DoorState, now: Now, makers: Makers, act: Act, around: Around, 
     LaunchedEffect(state.problem) { state.problem?.takeIf { it != Problem.CantControl }?.let { bar.showSnackbar(it.title) } }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            if (maxWidth >= 600.dp) {
-                val density = LocalDensity.current
-                val hinge = currentWindowAdaptiveInfoV2().windowPosture.hingeList.firstOrNull { it.isVertical && it.bounds.left > 0f && it.bounds.right < constraints.maxWidth }
-                val left = hinge?.let { with(density) { it.bounds.left.toDp() } } ?: (maxWidth / 2)
-                val gap = hinge?.let { with(density) { it.bounds.width.toDp() } } ?: 0.dp
-                Row(Modifier.fillMaxSize()) {
-                    Box(Modifier.width(left).fillMaxHeight()) { theHome() }
-                    Spacer(Modifier.width(gap))
-                    Surface(Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp, bottom = 8.dp, end = 8.dp), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                        if (device != null) theDetail(false) else Column {
-                            val right = if (tab == Tab.Door) Tab.Hotspot else tab
-                            PrimaryTabRow(right.ordinal - 1, containerColor = androidx.compose.ui.graphics.Color.Transparent) {
-                                listOf(Tab.Hotspot, Tab.Settings).forEach { t -> Tab(t == right, { tab = t }, text = { Text(t.label) }) }
+        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) {
+            val density = LocalDensity.current
+            val wide = maxWidth >= 600.dp
+            val full = maxWidth
+            val typing = WindowInsets.ime.getBottom(density) > 0
+            val bottom = with(density) { WindowInsets.safeDrawing.getBottom(this).toDp() }
+            val tabs = if (wide) listOf(Tab.Hotspot, Tab.Settings) else Tab.entries
+            // Each layout has its own pages: unfolded, the door isn't one of them.
+            val pager = key(wide) { rememberPagerState(tabs.indexOf(tab).coerceAtLeast(0)) { tabs.size } }
+            // Each time it comes to rest, also on the page it came from: a slide can be caught and pushed back.
+            LaunchedEffect(pager) { snapshotFlow { if (pager.isScrollInProgress) null else pager.currentPage }.filterNotNull().drop(1).collect { tab = tabs[it] } }
+            // Or the keyboard would stay, for a field that's out of sight.
+            val focus = LocalFocusManager.current
+            LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.drop(1).collect { focus.clearFocus() } }
+            val scope = rememberCoroutineScope()
+            fun go(to: Int) {
+                val covered = open != null && !wide
+                tab = tabs[to]
+                if (covered) { open = null; pager.requestScrollToPage(to) } else scope.launch { pager.animateScrollToPage(to) }
+            }
+            BackHandler(open != null || pager.targetPage != 0) { if (open != null) open = null else go(0) }
+
+            var barHeight by remember { mutableStateOf(60.dp) }
+            /** [end] is what of the screen's own edge is below it. */
+            val pages = @Composable { end: Dp ->
+                val behind = rememberBehind()
+                // Above the keyboard the page really ends, or what's being typed wouldn't be scrolled into view.
+                val room = if (typing) 0.dp else end + barHeight + LensOut * 2 + 12.dp
+                val covered = with(density) { room.toPx() }
+                // What gets the focus is scrolled out from behind the bar, not only to the screen's edge.
+                val above = remember(covered) { object : BringIntoViewSpec { override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = super.calculateScrollDistance(offset, size, containerSize - covered) } }
+                val toBar = remember { FocusRequester() }
+                val toPage = remember { FocusRequester() }
+                // For arrow keys and Tab: from a page to the bar and back, never to a page that's out of sight.
+                val page = @Composable { what: @Composable () -> Unit ->
+                    CompositionLocalProvider(LocalRoom provides room, LocalBringIntoViewSpec provides above) {
+                        Box(Modifier.focusProperties {
+                            onExit = {
+                                when (requestedFocusDirection) {
+                                    FocusDirection.Down, FocusDirection.Next -> if (!typing) toBar.requestFocus()
+                                    FocusDirection.Left, FocusDirection.Right -> cancelFocusChange()
+                                    else -> Unit
+                                }
                             }
-                            theOthers.getValue(right)(false)
-                        }
+                        }.focusGroup()) { what() }
                     }
                 }
-            } else Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f)) {
-                    if (device != null) theDetail(true) else if (tab == Tab.Door) theHome() else theOthers.getValue(tab)(true)
-                }
-                NavigationBar(containerColor = MaterialTheme.colorScheme.background, windowInsets = WindowInsets(0)) {
-                    Tab.entries.forEach { t -> NavigationBarItem(t == tab, { tab = t; open = null }, { Icon(t.icon, null) }, label = { Text(t.label) }) }
+                Box(Modifier.fillMaxSize().padding(bottom = if (typing) end else 0.dp)) {
+                    // A tap just beside the bar mustn't press what has faded away there. Swipes still work.
+                    val shield = Modifier.pointerInput(typing, covered) {
+                        if (!typing) awaitEachGesture { val d = awaitFirstDown(false, PointerEventPass.Initial); if (d.position.y > size.height - covered + 12.dp.toPx()) d.consume() }
+                    }
+                    Box(Modifier.fillMaxSize().focusRequester(toPage).focusRestorer().focusGroup().then(shield).behindGlass(behind, LocalPaper.current, room)) {
+                        // All pages stay: one that the pager had put aside for later use can't be moved to the other layout, and crashed the app on unfolding.
+                        if (device != null && !wide) page { theDetail(true) }
+                        else HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = tabs.size - 1, key = { tabs[it].name }) { i -> page { if (tabs[i] == Tab.Door) theHome() else theOthers.getValue(tabs[i])(!wide) } }
+                    }
+                    // The keyboard needs the space more.
+                    if (!typing) GlassBar(tabs, pager, behind, ::go, Modifier.focusRequester(toBar).align(Alignment.BottomCenter).padding(horizontal = 28.dp).padding(bottom = end + LensOut + 6.dp).onSizeChanged { barHeight = with(density) { it.height.toDp() } }, canDrag = device == null || wide, up = toPage)
                 }
             }
-            SnackbarHost(bar, Modifier.align(Alignment.BottomCenter).padding(bottom = if (maxWidth >= 600.dp) 8.dp else 88.dp).widthIn(max = 480.dp))
+            if (wide) {
+                val hinge = currentWindowAdaptiveInfoV2().windowPosture.hingeList.firstOrNull { it.isVertical && it.bounds.left > 0f && it.bounds.right < constraints.maxWidth }
+                val left = hinge?.let { with(density) { it.bounds.left.toDp() } } ?: (full / 2)
+                val gap = hinge?.let { with(density) { it.bounds.width.toDp() } } ?: 0.dp
+                Row(Modifier.fillMaxSize().padding(bottom = bottom)) {
+                    Box(Modifier.width(left).fillMaxHeight()) { theHome() }
+                    Spacer(Modifier.width(gap))
+                    val paper = MaterialTheme.colorScheme.surfaceContainerHigh
+                    Surface(Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp, bottom = 8.dp, end = 8.dp), shape = MaterialTheme.shapes.extraLarge, color = paper) {
+                        CompositionLocalProvider(LocalPaper provides paper) { if (device != null) theDetail(false) else pages(12.dp) } // room for the shadow
+                    }
+                }
+            } else CompositionLocalProvider(LocalPaper provides MaterialTheme.colorScheme.background) { pages(bottom) }
+            SnackbarHost(bar, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + if (typing || wide && device != null) 8.dp else barHeight + LensOut * 2 + if (wide) 20.dp else 10.dp).widthIn(max = 480.dp))
         }
     }
     if (sharing) state.setup?.let { ShareDialog(it, state.on) { sharing = false } }

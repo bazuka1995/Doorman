@@ -12,16 +12,23 @@ look() { adb shell rm -f /sdcard/ui.xml; adb shell uiautomator dump /sdcard/ui.x
 crashed() { adb logcat -d -s AndroidRuntime | grep -A 25 "Process: $P" && { echo "The app crashed"; exit 1; }; }
 # Waits for a text; $2 is how many looks at most.
 see() { for _ in $(seq 1 "${2:-15}"); do look; grep -qF "$1" <<< "$UI" && { echo "Seen: $1"; return; }; crashed; sleep 2; done; fail "$1"; }
-# Taps what has exactly this text or description, scrolling down for it if need be.
+# Where the first or last thing with exactly this text or description is.
+where() { grep -E "(text|content-desc)=\"$1\"" <<< "$UI" | $2 -1 | sed -nE 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/p'; }
+# Taps what has exactly this text or description, scrolling down for it if need be, also when the glass bar lies over it.
 tap() {
   for _ in 1 2 3 4 5 6; do
     look
-    B=$(grep -E "(text|content-desc)=\"$1\"" <<< "$UI" | head -1 | sed -nE 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/p')
+    B=$(where "$1" head); BAR=$(where Settings tail | cut -d' ' -f2)
+    [ -n "$B" ] && [ -n "$BAR" ] && [ "$(cut -d' ' -f4 <<< "$B")" -gt $((BAR - 60)) ] && B=
     [ -n "$B" ] && { set -- $B "$1"; adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); echo "Tapped: $5"; sleep 1; return; }
     adb shell input swipe 500 1500 500 900 300; sleep 1
   done
   fail "$1 to tap"
 }
+# A page further on (left) or back (right).
+page() { [ "$1" = left ] && adb shell input swipe 900 1200 150 1200 200 || adb shell input swipe 150 1200 900 1200 200; sleep 1; }
+# A small picture in the log, as that's all a cloud session can read. The hotspot is a pretend one, so nothing in it is private.
+picture() { adb exec-out screencap -p > "$1.png"; convert "$1.png" -resize 400x -quality 70 "$1.jpg" 2>/dev/null || ffmpeg -v error -y -i "$1.png" -vf scale=400:-2 -q:v 6 "$1.jpg" && echo "SHOT $1 $(base64 -w0 "$1.jpg")"; }
 top() { for _ in 1 2 3; do adb shell input swipe 500 900 500 1900 150; done; sleep 1; }
 # Text in what a command says, now or within half a minute.
 says() { for _ in $(seq 1 15); do grep -qE "$1" <<< "$(adb shell "$2")" && { echo "So it is: $3"; return; }; sleep 2; done; fail "$3"; }
@@ -56,6 +63,12 @@ adb shell input keyevent BACK
 top
 see "2 devices connected"
 says "Hotspot on, 2 devices" "dumpsys notification --noredact" "and the notification too"
+echo "== Swiping between the pages"
+picture door
+page left; see "Joining"; picture hotspot
+page left; see "On watch"; picture settings
+page right; page right; see "2 devices connected"
+grep -q "no glass" <<< "$(adb logcat -d)" && fail "the glass"
 echo "== The app goes away and comes back"
 adb shell input keyevent HOME; sleep 3
 adb shell pidof $P >/dev/null || fail "the app, still running"

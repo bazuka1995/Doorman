@@ -21,7 +21,7 @@ import dev.doorman.Link
 fun SettingsScreen(state: DoorState, act: Act, around: Around, modifier: Modifier = Modifier, titled: Boolean = true, alerts: @Composable () -> Unit = {}) {
     var handing by rememberSaveable { mutableStateOf(false) }
     var reading by rememberSaveable { mutableStateOf(false) }
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 32.dp)) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 32.dp + LocalRoom.current)) {
         alerts()
         if (titled) Text("Settings", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
 

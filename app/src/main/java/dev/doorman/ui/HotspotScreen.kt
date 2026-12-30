@@ -65,7 +65,7 @@ fun Setup.wrong(): String? = when {
 @Composable
 fun HotspotScreen(state: DoorState, act: Act, around: Around, drafts: Drafts, onShare: () -> Unit, modifier: Modifier = Modifier, titled: Boolean = true, alerts: @Composable () -> Unit = {}) {
     val saved = state.setup
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 32.dp)) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 32.dp + LocalRoom.current)) {
         alerts()
         if (titled) Text("Hotspot", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
         if (saved == null) {

@@ -67,7 +67,7 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
-            all { it.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4) }
+            all { it.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4); it.systemProperty("robolectric.pixelCopyRenderMode", "hardware") } // so that the glass is in the pictures
         }
     }
 }

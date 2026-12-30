@@ -20,6 +20,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /** The phone is folded and unfolded while something is open. */
+@OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w900dp-h915dp-420dpi", application = android.app.Application::class)
@@ -50,11 +51,29 @@ class FoldTest {
         rule.onNodeWithText("Emma").assertExists()
         rule.onNodeWithText("Cancel").performClick()
         rule.onNodeWithContentDescription("Back").performClick()
-        rule.onNodeWithText("Settings").performClick()
+        rule.tab("Settings").performClick()
         width = 412.dp; rule.waitForIdle()
         rule.onNodeWithText("Licences").assertExists()
-        rule.onNodeWithText("Door").performClick(); rule.onNodeWithText("Who can join").assertExists()
-        rule.onNodeWithText("Hotspot").performClick(); rule.onNodeWithText("Joining").assertExists()
+        rule.tab("Door").performClick(); rule.onNodeWithText("Who can join").assertExists()
+        rule.tab("Hotspot").performClick(); rule.onNodeWithText("Joining").assertExists()
+    }
+    /** The pager once kept pages for later use, and one of those can't be moved to the other layout. */
+    @Test fun `after changing tabs it can be folded and unfolded`() {
+        show(null, Tab.Door)
+        fun fold(to: Int) { width = to.dp; rule.waitForIdle() }
+        for (steps in listOf(listOf("Hotspot"), listOf("Door"), listOf("Settings"), listOf("Hotspot", "Door"), listOf("Settings", "Door"))) {
+            steps.forEach { rule.tab(it).performClick(); rule.waitForIdle() }
+            fold(700); fold(412); rule.tab(steps.last()).assertIsSelected()
+        }
+        rule.onNode(hasScrollToIndexAction()).performTouchInput { swipeLeft() }; rule.waitForIdle(); fold(852); rule.tab("Hotspot").assertIsSelected()
+    }
+    @Test fun `a slide that's caught and pushed back leaves the page it came from`() {
+        show(null, Tab.Door)
+        rule.mainClock.autoAdvance = false
+        rule.tab("Settings").performClick(); rule.mainClock.advanceTimeBy(40)
+        rule.onNode(hasScrollToIndexAction()).performTouchInput { down(center); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(width / 10f, 0f), 16) }; advanceEventTime(200); up() }
+        rule.mainClock.autoAdvance = true; rule.waitForIdle(); rule.tab("Door").assertIsSelected()
+        width = 700.dp; rule.waitForIdle(); rule.tab("Hotspot").assertIsSelected()
     }
     @Test fun `an open question survives unfolding`() {
         show(null, Tab.Door)

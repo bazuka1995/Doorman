@@ -3,14 +3,15 @@ package dev.doorman
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
+import android.view.WindowInsets
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -32,7 +33,11 @@ private const val MIN = 60_000L
 private const val FOLDED = "w412dp-h915dp-420dpi"
 private const val UNFOLDED = "w852dp-h883dp-390dpi"
 
+/** The names of the tabs are also on the pages, and the next page may be there already, out of sight. */
+fun SemanticsNodeInteractionsProvider.tab(name: String) = onNode(hasText(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+
 /** Pictures of every screen, to look at (`recordRoborazziDebug`), and what a tap really asks the keeper. */
+@OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = FOLDED, application = android.app.Application::class)
@@ -91,10 +96,10 @@ class ScreenshotTest {
     @Test fun qr() {
         show(on); rule.onNodeWithText("QR code").performClick(); rule.waitForIdle()
         captureScreenRoboImage("build/outputs/roborazzi/qr.png")
-        rule.onNodeWithText("correct horse").assertExists()
+        rule.onNode(hasText("correct horse") and hasAnyAncestor(isDialog())).assertExists()
     }
 
-    @Test fun taps() {
+    @Test @Config(qualifiers = "w412dp-h2300dp-420dpi") fun taps() {
         show(on)
         rule.onNodeWithContentDescription("Hotspot").performClick(); assertEquals(1, asked.size)
         rule.onNodeWithText("Everyone").performScrollTo().performClick(); assertEquals(2, asked.size)
@@ -106,8 +111,8 @@ class ScreenshotTest {
 
     @Test fun `what was typed stays on another tab`() {
         show(on, Tab.Hotspot)
-        rule.onNodeWithText("Pretend hotspot").performTextReplacement("New name")
-        rule.onNodeWithText("Settings").performClick(); rule.onNodeWithText("Hotspot").performClick()
+        rule.onNode(hasSetTextAction() and hasText("Pretend hotspot")).performTextReplacement("New name")
+        rule.tab("Settings").performClick(); rule.tab("Hotspot").performClick(); rule.waitForIdle()
         rule.onNodeWithText("New name").assertExists()
         rule.onNodeWithText("Save and restart hotspot").performScrollTo().assertIsEnabled()
     }
@@ -117,7 +122,7 @@ class ScreenshotTest {
         show(here, device = phone.mac)
         rule.onNodeWithText("Blocked, but still connected").assertExists(); rule.onNodeWithText("Start Shizuku").assertExists()
         shot("blocked-later")
-        rule.onNodeWithText("Settings").performClick()
+        rule.tab("Settings").performClick()
         rule.onNodeWithText("Hand back to Android", substring = true).performScrollTo().assertIsNotEnabled()
     }
 
@@ -134,6 +139,99 @@ class ScreenshotTest {
     @Test fun `it says that a device has to connect again`() {
         show(on.copy(said = Said("Now connect again on that device", now.elapsed)))
         rule.onNodeWithText("Now connect again on that device").assertExists(); shot("said")
+    }
+
+    @Test fun `swiping goes to the next page and back`() {
+        show(on)
+        rule.onRoot().performTouchInput { swipeLeft() }; rule.waitForIdle()
+        rule.tab("Hotspot").assertIsSelected(); rule.onNodeWithText("Joining").assertIsDisplayed()
+        rule.onRoot().performTouchInput { swipeLeft() }; rule.waitForIdle(); rule.tab("Settings").assertIsSelected()
+        rule.onRoot().performTouchInput { swipeRight() }; rule.waitForIdle(); rule.tab("Hotspot").assertIsSelected()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
+        rule.tab("Door").assertIsSelected(); rule.onNodeWithText("Who can join").assertIsDisplayed()
+    }
+
+    @Test fun `the lens can be dragged`() {
+        show(on)
+        rule.tab("Door").performTouchInput { down(center); repeat(20) { moveBy(androidx.compose.ui.geometry.Offset(width * 2f / 20, 0f), 30) }; advanceEventTime(200); up() }; rule.waitForIdle()
+        rule.tab("Settings").assertIsSelected(); rule.onNodeWithText("On watch").assertIsDisplayed()
+    }
+
+    private fun insets(type: Int, px: Int) {
+        rule.runOnUiThread { rule.activity.window.decorView.dispatchApplyWindowInsets(WindowInsets.Builder().setInsets(type, android.graphics.Insets.of(0, 0, 0, px)).setVisible(type, px > 0).build()) }
+        rule.waitForIdle()
+    }
+
+    @Test fun `what's typed stays above the keyboard, which goes with its page`() {
+        show(on.copy(link = Link.NotRunning, problem = Problem.NeedsRestart), Tab.Hotspot)
+        val password = rule.onNode(hasSetTextAction() and hasText("Password", substring = true))
+        password.performTouchInput { click(androidx.compose.ui.geometry.Offset(60f, 5f)) }
+        insets(WindowInsets.Type.ime(), 900); password.performTextInput("x"); rule.waitForIdle()
+        val box = password.fetchSemanticsNode().boundsInRoot
+        assertTrue("$box", box.bottom <= rule.onRoot().fetchSemanticsNode().size.height - 900 + 1)
+        rule.onNode(hasScrollToIndexAction()).performTouchInput { swipeLeft() }; rule.waitForIdle()
+        rule.onNodeWithText("On watch").assertIsDisplayed(); password.assertIsNotFocused()
+    }
+
+    @Test fun `a tap beside the bar presses nothing behind it, but swipes work there`() {
+        show(on, device = phone.mac); insets(WindowInsets.Type.navigationBars(), 63)
+        rule.onNodeWithText("Forget this device").performScrollTo()
+        repeat(6) {
+            for (up in listOf(20f, 60f)) for (x in listOf(20f, 200f)) rule.onRoot().performTouchInput { click(androidx.compose.ui.geometry.Offset(x, height - up)) }
+            rule.waitForIdle(); rule.onNodeWithText("Forget this device?").assertDoesNotExist()
+            rule.onRoot().performTouchInput { swipe(androidx.compose.ui.geometry.Offset(500f, 1500f), androidx.compose.ui.geometry.Offset(500f, 1410f), 600) }
+        }
+        rule.tab("Door").performClick(); rule.waitForIdle()
+        rule.onRoot().performTouchInput { swipe(androidx.compose.ui.geometry.Offset(900f, height - 30f), androidx.compose.ui.geometry.Offset(200f, height - 30f), 200) }; rule.waitForIdle()
+        rule.tab("Hotspot").assertIsSelected()
+    }
+
+    @Test fun `arrow keys go from the page to the bar and back`() {
+        lateinit var mode: InputModeManager
+        rule.setContent { mode = LocalInputModeManager.current; DoormanTheme(false) { Frame(on, now, makers, {}, Around()) } }
+        rule.runOnUiThread { mode.requestInputMode(InputMode.Keyboard) }
+        fun press(k: Key) { rule.onRoot().performKeyInput { pressKey(k) }; rule.waitForIdle() }
+        val bar = rule.tab("Door").fetchSemanticsNode().boundsInRoot
+        var n = 0
+        while (rule.onAllNodes(isFocused() and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).fetchSemanticsNodes().isEmpty()) {
+            assertTrue("never at the bar", n++ < 40)
+            press(Key.DirectionDown)
+            rule.onAllNodes(isFocused()).fetchSemanticsNodes().filter { !it.isRoot && it.config.getOrNull(SemanticsProperties.Role) != Role.Tab }.forEach { assertTrue("behind the bar: ${it.boundsInRoot}", it.boundsInRoot.bottom <= bar.top) }
+        }
+        rule.tab("Door").assertIsFocused().assertIsSelected(); shot("focus")
+        press(Key.DirectionRight); rule.tab("Hotspot").assertIsFocused(); rule.tab("Door").assertIsSelected()
+        press(Key.DirectionUp); rule.tab("Hotspot").assertIsNotFocused(); rule.tab("Door").assertIsSelected()
+    }
+
+    /** TalkBack skips what's transparent, so the names of the other tabs have to be on the tabs themselves. */
+    @Test fun `TalkBack hears the name of every tab`() {
+        show(on)
+        val view = (rule.onRoot().fetchSemanticsNode().root as androidx.compose.ui.platform.ViewRootForTest).view
+        for (t in Tab.entries) { val id = rule.tab(t.label).fetchSemanticsNode().id; rule.runOnUiThread { val n = view.accessibilityNodeProvider.createAccessibilityNodeInfo(id)!!; assertEquals(t.label, n.text.toString()); assertTrue(n.isVisibleToUser) } }
+    }
+
+    @Test @Config(qualifiers = UNFOLDED) fun `a message doesn't cover the bar`() {
+        show(on.copy(said = Said("Saved", now.elapsed)))
+        assertTrue(rule.onNodeWithText("Saved").fetchSemanticsNode().boundsInRoot.bottom < rule.tab("Settings").fetchSemanticsNode().boundsInRoot.top)
+    }
+
+    @Test @Config(qualifiers = "ar-ldrtl-w412dp-h915dp-420dpi") fun `from right to left`() {
+        show(on); shot("right-to-left")
+        rule.tab("Door").performTouchInput { down(center); repeat(20) { moveBy(androidx.compose.ui.geometry.Offset(-width * 2f / 20, 0f), 30) }; advanceEventTime(200); up() }; rule.waitForIdle()
+        rule.tab("Settings").assertIsSelected()
+    }
+
+    @Test fun `from a device to another tab`() {
+        show(on, device = phone.mac)
+        rule.tab("Settings").performClick(); rule.waitForIdle(); rule.onNodeWithText("On watch").assertIsDisplayed()
+        rule.tab("Door").performClick(); rule.waitForIdle(); rule.onNodeWithText("Who can join").assertIsDisplayed()
+    }
+
+    /** What it looks like on its way. */
+    @Test fun moving() {
+        show(on); rule.mainClock.autoAdvance = false
+        rule.tab("Settings").performClick()
+        repeat(5) { rule.mainClock.advanceTimeBy(64); shot("moving-$it") }
     }
 
     @Test fun words() {

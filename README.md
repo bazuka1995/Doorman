@@ -6,7 +6,7 @@ Decides who gets into your Pixel's Wi-Fi hotspot, the way Samsung phones can: se
 
 It needs [Shizuku](https://shizuku.rikka.app/), as Android keeps the hotspot's controls away from ordinary apps. No root. Android 13 or later; made for a Pixel 10 Pro Fold.
 
-> **This is a first test version.** Its logic is tested, but it hasn't been tried on a real phone yet. *Settings › Share report* says what happened if something doesn't work.
+> **This is a first test version.** Switching the hotspot on and off works on a real phone; refusing and limiting devices has only been tested without one. *Settings › Share report* says what happened if something doesn't work.
 
 ## What it does
 

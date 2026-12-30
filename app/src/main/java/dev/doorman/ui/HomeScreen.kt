@@ -46,7 +46,7 @@ fun HomeScreen(state: DoorState, now: Now, makers: Makers, act: Act, around: Aro
     val waiting = state.waiting(now)
     val out = book.devices.values.filter { it.refusal(now) != null && it.mac !in book.present }.sortedByDescending { it.lastSeen }
     val known = book.devices.values.filter { it.refusal(now) == null && it.mac !in book.present && it !in waiting && (it.chosen || it.lastSeen > 0) }.sortedByDescending { it.lastSeen }
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 32.dp)) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 20.dp, bottom = 32.dp + LocalRoom.current)) {
         Alerts(state, act, around)
         Entrance(state, now, act, onShare)
 
