@@ -8,11 +8,11 @@ The [design](docs/superpowers/specs/2026-12-30-doorman-design.md) says what was 
 - They chose the Island card, the guest pass and the history from a list of ideas (30 Dec 2026). Not chosen: a widget, switching on by itself. The Island is only a card in the Brief, like their Homey app's, never a pill.
 - They asked for a timer (whole hotspot and per device) and a switch between everyone and allowed only. They don't want data limits per device.
 
-## Status (30 Dec 2026)
-**On the phone, switching the hotspot on and off works** (tried by the developer). Nothing else has been tried there yet: no other device has joined so far. Rules, keeper and screens have unit tests; Android's hidden classes are tested against the real ones of Android 13 and 16 (`SystemHotspotTest`) and
+## Status (31 Dec 2026)
+**On the phone it works** (v0.1.12, the developer, 31 Dec 2026): switching on and off, and in their words "all the timers, allow none, etc", so the timers and *Allowed only*. They didn't name the rest one by one. Rules, keeper and screens have unit tests; Android's hidden classes are tested against the real ones of Android 13 and 16 (`SystemHotspotTest`) and
 were read in the source of 17. The emulator only has a pretend hotspot (debug build, `setprop debug.doorman.pretend 1`).
 
-To try first, in this order, as each depends on the one before (Shizuku and the door itself work):
+If something about refusing devices is reported, go through these in this order, as each depends on the one before:
 1. The report's `Can:` line says `canRefuse=true`. If not, no device can be refused, and nothing in the lists may be written.
 2. With *Allowed only*, an unknown device leads to a question.
 3. *Block* drops a device within a few seconds while others stay.
@@ -20,7 +20,7 @@ To try first, in this order, as each depends on the one before (Shizuku and the 
 5. A 1 minute limit ends on time with the screen off.
 6. *For 1 hour* lets a device in, and an hour later it's out and asked about again.
 
-The Island: allowing it, the page's height and the room for the camera (folded and unfolded), and above all whether the hotspot can be switched on from it: Android may not let Doorman begin to stay awake from there (`NotOnWatch`) unless it may work while the phone sleeps.
+Not heard about yet. The Island: allowing it, the page's height and the room for the camera (folded and unfolded), and above all whether the hotspot can be switched on from it: Android may not let Doorman begin to stay awake from there (`NotOnWatch`) unless it may work while the phone sleeps.
 Then: blocking after a password change; whether Android's own hotspot screen keeps the lists; the tile after a restart of the phone; Data Saver; Tasker with the app closed; the QR code of a WPA3 hotspot on an iPhone (`T:SAE`; if it fails, try `T:WPA;R:1`).
 The person can share a report (Settings), which has the last 300 log lines and the last crash.
 
