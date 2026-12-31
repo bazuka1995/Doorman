@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Doorman</string>
     <string name="tile">Doorman</string>
-    <string name="island">Your hotspot in the Brief: switch it, and see who\'s connected</string>
+    <string name="island">Your hotspot: how many are connected, who they are, and its switch</string>
     <string name="channel_watch">On watch</string>
     <string name="channel_ask">Someone wants to join</string>
     <string name="channel_problem">Problems</string>

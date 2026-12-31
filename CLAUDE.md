@@ -5,7 +5,7 @@ The [design](docs/superpowers/specs/2026-12-30-doorman-design.md) says what was 
 
 - The developer isn't a programmer. Plain words, exact clicks. Commit and push to `main`; no feature branches.
 - Phone: Pixel 10 Pro Fold, Android 17, stock Shizuku. Mostly laptops and phones connect.
-- They chose the Island card, the guest pass and the history from a list of ideas (30 Dec 2026). Not chosen: a widget, switching on by itself. The Island is only a card in the Brief, like their Homey app's, never a pill.
+- They chose the Island card, the guest pass and the history from a list of ideas (30 Dec 2026). Not chosen: a widget, switching on by itself. The Island began as only a card in the Brief; the pill while the hotspot is on was asked for on 31 Dec 2026.
 - They asked for a timer (whole hotspot and per device) and a switch between everyone and allowed only. They don't want data limits per device.
 
 ## Status (30 Dec 2026)
@@ -20,7 +20,7 @@ To try first, in this order, as each depends on the one before (Shizuku and the 
 5. A 1 minute limit ends on time with the screen off.
 6. *For 1 hour* lets a device in, and an hour later it's out and asked about again.
 
-The Island: allowing it, the page's height and the room for the camera (folded and unfolded), and above all whether the hotspot can be switched on from it: Android may not let Doorman begin to stay awake from there (`NotOnWatch`) unless it may work while the phone sleeps.
+The Island: allowing it, the pill (its room next to Awake's, the red door and "Join?", a tap), the page's height and the room for the camera (folded and unfolded), and above all whether the hotspot can be switched on from it: Android may not let Doorman begin to stay awake from there (`NotOnWatch`) unless it may work while the phone sleeps.
 Then: blocking after a password change; whether Android's own hotspot screen keeps the lists; the tile after a restart of the phone; Data Saver; Tasker with the app closed; the QR code of a WPA3 hotspot on an iPhone (`T:SAE`; if it fails, try `T:WPA;R:1`).
 The person can share a report (Settings), which has the last 300 log lines and the last crash.
 
@@ -30,7 +30,7 @@ The person can share a report (Settings), which has the last 300 log lines and t
 - `hotspot/Hotspot.kt`: what the keeper needs of a hotspot. `SystemHotspot.kt`: the real one. `ShizukuLink.kt`: whether Shizuku is ready.
 - `App.kt`, `WatchService.kt`, `Notices.kt`, `Receivers.kt`, `DoorTile.kt`: the outside. `Report.kt`, `Log.kt`: finding out what happened.
 - `ui/`: `Frame.kt` puts the screens together: pages to swipe between (from 600 dp the door stays left, split on the fold; the same screens move between both layouts, or folding closed an open question), `Door.kt` draws the door, `Glass.kt` the bar with the lens.
-- `island/`: the card in the Island, since the end of 2026 an app of its own (`com.sameerasw.island`) and no longer part of Essentials; `islandHost` picks it where it's installed. `IslandCard.kt` what Essentials is told, `IslandPage.kt` what's drawn behind the card, `IslandService.kt` the connection. `com/sameerasw/island` (and `aidl/`) is Essentials' own SDK, copied unchanged from the Homey app; see its `NOTICE.txt`.
+- `island/`: the card in the Island, since the end of 2026 an app of its own (`com.sameerasw.island`) and no longer part of Essentials; `islandHost` picks it where it's installed. `IslandCard.kt` what the Island is told (card and pill), `IslandPage.kt` what's drawn behind both, `IslandService.kt` the connection. `com/sameerasw/island` (and `aidl/`) is Essentials' own SDK, copied unchanged from the Homey app; see its `NOTICE.txt`.
 - `src/debug` and `src/release` each have a `Parts.kt`: only the debug build has the pretend hotspot.
 
 ## Why it's like this
@@ -59,6 +59,8 @@ The person can share a report (Settings), which has the last 300 log lines and t
 - **Colours come from the wallpaper** (`ui/Theme.kt`), as the developer asked on 30 Dec 2026, unless *Use the phone's colours* is off; then it's the green of the design. Material has no roles for the door and the bar, so `Paint` has theirs: fixed shades of the phone's main colour, never a colour written in a screen.
   By day the page is a shade darker than its cards (`asPages`). The lamplight stays warm in every theme. `ColoursTest` tries 6 hues in 3 strengths with a pretend wallpaper; `ci/try.sh` changes the emulator's real one with the app open (picture `rose`).
 - **Every touch on the Island's page is answered at once** (`keepAlive`), or the Island opens the app instead. The card has a clock time, no countdown, as each change is a message to Essentials.
+- **The pill** shows the door and a number, never a name, as anybody can see it. The Island colours the icon by its tone (`ACCENT`, or `ALERT` for a question): a white one of our own would vanish on the light chip that can be chosen there. The Island has a hotspot pill of its own, off unless
+  chosen, that only counts; and *Only show in brief* for each app, so Doorman has no setting for it. The pill has no time in it, as the space beside the camera is small.
 - **The lasting notification can't be left out by the app**: Android demands one from whatever stays awake, and sets a channel that the app itself made silent back to low. Only the person can hide it, on Android's page for the channel (`Notices.WATCH`), which Settings opens once the Island is connected (the developer found it needless then, 30 Dec 2026).
   Doorman stays awake all the same. So nothing else may use that channel. Questions keep their notification, as the card can't draw attention, but can be answered on the Island's page too.
 - **On a locked phone the Island's page names nobody and switches nothing**, like the tile. Essentials keeps the last picture of the page and begins with it the next time, so an empty one is left behind (`onReleaseSurface`).

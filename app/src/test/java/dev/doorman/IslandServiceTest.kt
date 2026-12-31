@@ -58,7 +58,7 @@ class IslandServiceTest {
         attach(provider)
         val card = published.last().payload.briefCards.single()
         assertEquals("Doorman", card.title); assertNotNull(published.last().assets[card.iconId])
-        assertTrue("no pill", published.last().payload.items.isEmpty())
+        assertTrue("no pill while the hotspot is off", published.last().payload.items.isEmpty())
         // Every touch is answered, or the Island opens the app instead.
         provider.onSurfaceTouch("brief.doorman", MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 1f, 1f, 0))
         assertEquals(listOf("brief.doorman" to "keep_alive"), requests)

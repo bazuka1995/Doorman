@@ -17,7 +17,7 @@ It needs [Shizuku](https://shizuku.rikka.app/), as Android keeps the hotspot's c
 - **For each device:** a name, block, pause (15 minutes, an hour or until you resume it), and time limits for each session and each day.
 - **A timer** that switches the hotspot off, with 15 minutes more if you need them.
 - **All the hotspot's settings:** name, password, security, hidden, band, channel, how many devices, switching off by itself, and a QR code to join.
-- **In the Island:** a card in the Brief with the hotspot's switch, the time left, who's connected and who wants to join.
+- **In the Island:** while the hotspot is on, a door with the number of devices, or "Join?" when one wants in. Behind it, and behind a card in the Brief, the hotspot's switch, the time left, who's connected and who wants to join.
 - **Your phone's colours:** Doorman takes them from your wallpaper, the door too. For its own green, turn off *Settings › Use the phone's colours*.
 - **Tasker** can switch it on and off, change who can join and set the timer (Settings › Tasker).
 
@@ -32,9 +32,11 @@ It needs [Shizuku](https://shizuku.rikka.app/), as Android keeps the hotspot's c
 
 ### In the Island
 
-If you use the [Island](https://github.com/sameerasw/Island) app (it used to be part of Essentials): open **Island apps** in it, turn on **Doorman** and tap **Allow**. Then expand the Island and tap the Doorman card in the Brief. On a locked phone it shows how many devices are connected, but no names, and switches nothing.
+If you use the [Island](https://github.com/sameerasw/Island) app (it used to be part of Essentials): open **Island apps** in it, turn on **Doorman** and tap **Allow**. While the hotspot is on, a door then shows beside the camera, with how many devices are connected. It turns red and says *Join?* when a device wants in. Tap it, or the Doorman card in the Brief, for the rest. On a locked phone the page shows how many devices are connected, but no names, and switches nothing.
 
-The notification that stays while the hotspot is on then says nothing new. To hide it, tap *Settings › Hide the lasting notification* in Doorman and turn off the switch at the top of the page that opens. Questions about who wants to join still come as notifications, as the card in the Brief makes no sound.
+The notification that stays while the hotspot is on then says nothing new. To hide it, tap *Settings › Hide the lasting notification* in Doorman and turn off the switch at the top of the page that opens. Questions about who wants to join still come as notifications, as the Island makes no sound.
+
+Leave *Hotspot* off among the Island's own items, or there are two of them. Rather have only the card? The Island has a setting for each app that keeps it in the Brief.
 
 ## Every time the phone restarts
 
@@ -59,6 +61,6 @@ Android will refuse apps, and updates, that come from outside the Play Store and
 
 ## Privacy
 
-Doorman has no internet permission. The devices, limits, history and settings stay on the phone and aren't backed up. Essentials gets the number of connected devices for its card, and draws the page with their names, but only if you allowed it. The report has no names, no password and only the ends of addresses, and goes nowhere unless you share it.
+Doorman has no internet permission. The devices, limits, history and settings stay on the phone and aren't backed up. The Island gets the number of connected devices, and draws the page with their names, but only if you allowed it. The report has no names, no password and only the ends of addresses, and goes nowhere unless you share it.
 
 [MIT licence](LICENSE). Made with [these works by others](NOTICE.md).

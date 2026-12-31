@@ -5,6 +5,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import org.junit.Assert.assertNull
+import com.sameerasw.island.sdk.IslandActionType
+import com.sameerasw.island.sdk.IslandTone
+import com.sameerasw.island.sdk.IslandSurfaceKey
+import dev.doorman.island.CARD
+import dev.doorman.island.PILL
+import dev.doorman.island.hasPageFor
 import dev.doorman.island.islandPayload
 import dev.doorman.island.islandLine
 import dev.doorman.island.IslandLink
@@ -197,6 +203,21 @@ class ScreenshotTest {
         assertEquals("Off", islandLine(off, now))
         assertEquals("On, nobody", islandLine(on.copy(book = Book()), now)); assertEquals("Tap to start Shizuku", islandLine(on.copy(link = Link.NotRunning), now))
         assertNull(islandPayload(on.copy(link = Link.NotRunning), now).briefCards.single().pageHeightDp)
+    }
+    @Test fun `a pill while the hotspot is on`() {
+        fun pill(s: DoorState) = islandPayload(s, now).items.singleOrNull()
+        fun DoorState.words() = pill(this)!!.compact.mapNotNull { it.text }
+        val quiet = on.copy(book = on.book.with(asking.copy(askedAt = now.wall - 11 * MIN)))
+        assertNull(pill(off)); assertNull(pill(on.copy(power = Power.TurningOff)))
+        assertEquals(listOf("3"), quiet.words()); assertEquals(IslandTone.ACCENT, pill(quiet)!!.compact.first().tone)
+        assertEquals("nobody: only the door", emptyList<String>(), on.copy(book = Book()).words())
+        assertEquals(listOf("Join?"), on.words()); assertEquals(IslandTone.ALERT, pill(on)!!.compact.first().tone)
+        assertEquals(islandPayload(on, now).briefCards.single().pageHeightDp, pill(on)!!.expanded!!.heightDp)
+        // Without Shizuku there's no page, so a tap opens Doorman.
+        val stopped = pill(quiet.copy(link = Link.NotRunning))!!
+        assertEquals(listOf(true, true, false), listOf(PILL, IslandSurfaceKey.brief(CARD), "other").map(on::hasPageFor))
+        assertEquals(false, on.copy(link = Link.NotRunning).hasPageFor(PILL))
+        assertNull(stopped.expanded); assertEquals(IslandActionType.OPEN_APP, stopped.interactions.onTap!!.type)
     }
 
     @Test fun `Tab goes to the page that's open`() {
