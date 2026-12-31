@@ -37,7 +37,7 @@ class Notices(private val context: Context, private val phoneColours: () -> Bool
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    fun watchKey(s: DoorState): List<Any?> = listOf(s.power, s.busy, s.connected.size, s.book.allowedOnly, s.book.session?.ends, s.problem, s.link, s.prefs.phoneColours)
+    fun watchKey(s: DoorState): List<Any?> = listOf(s.power, s.busy, s.connected.size, s.book.allowedOnly, s.book.askAlways, s.book.session?.ends, s.problem, s.link, s.prefs.phoneColours)
 
     fun watch(s: DoorState): Notification = make(WATCH).apply {
         setOngoing(true); setOnlyAlertOnce(true); setSilent(true)
@@ -51,6 +51,7 @@ class Notices(private val context: Context, private val phoneColours: () -> Bool
         setContentText(when {
             s.link != Link.Ready -> "Shizuku has stopped: limits do nothing"
             s.problem == Problem.NeedsRestart -> "Needs a restart to refuse a device"
+            s.book.asksEach -> "Asks about every device"
             s.book.allowedOnly -> "Allowed devices only"
             else -> "Everyone can join"
         })
@@ -84,6 +85,7 @@ class Notices(private val context: Context, private val phoneColours: () -> Bool
         s.link != Link.Ready -> "Start Shizuku first. Until then it's still turned away"
         s.problem == Problem.ListsNotSaved -> "But Android didn't take the change. Open Doorman"
         s.on -> "Now connect again on that device"
+        s.book.asksEach && !guest -> "You're asked again when the hotspot is on and it connects"
         else -> "It can join next time the hotspot is on"
     })
         .setAutoCancel(true).setTimeoutAfter(20_000).build(), mac)

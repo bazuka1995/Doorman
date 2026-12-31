@@ -69,7 +69,7 @@ fun IslandPage(state: DoorState, now: Now, makers: Makers, locked: Boolean, act:
             }
         }
         // Android can't call it back in.
-        answered?.let { mac -> if (can && shown.book.devices[mac]?.allowed(now) == true && mac !in shown.book.present)
+        answered?.let { mac -> if (can && shown.book.devices[mac]?.let { shown.book.admits(it, now) } == true && mac !in shown.book.present)
             Text("Allowed. Now connect again on that device.", Modifier.padding(horizontal = 6.dp, vertical = 4.dp), c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
         shown.book.session?.ends?.let { ends ->
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

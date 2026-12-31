@@ -15,7 +15,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
 import com.sameerasw.island.sdk.HostInfo
 import com.sameerasw.island.sdk.IslandHostHandle
-import com.sameerasw.island.sdk.IslandSurfaceKey
 import com.sameerasw.island.sdk.compose.ComposeIslandProviderService
 import com.sameerasw.island.sdk.compose.islandSnapshot
 import dev.doorman.R
@@ -28,13 +27,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.transformLatest
 
 /**
- * Doorman's card in the Essentials Island. Essentials connects to this while its Island runs, once the person has
- * allowed it there; the SDK refuses everyone else.
+ * Doorman's card and pill in the Island, which connects to this while it runs, once the person has allowed it there; the SDK refuses everyone else.
  */
 class IslandService : ComposeIslandProviderService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var publishing: Job? = null
-    private val pageKey = IslandSurfaceKey.brief(CARD)
 
     /** Again for each host that connects, on a thread of its own. */
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -61,7 +58,7 @@ class IslandService : ComposeIslandProviderService() {
         super.onDestroy()
     }
 
-    override fun hasExpandedContent(itemKey: String) = itemKey == pageKey && app.keeper.state.value.hasPage
+    override fun hasExpandedContent(itemKey: String) = app.keeper.state.value.hasPageFor(itemKey)
 
     /** The Island opens the app if a touch gets no answer within about a third of a second. This also keeps the page open. */
     override fun onSurfaceTouch(itemKey: String, event: MotionEvent) {

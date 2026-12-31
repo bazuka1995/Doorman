@@ -62,7 +62,7 @@
             <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
         </service>
 
-        <!-- The card in the Essentials Island. Exported so that Essentials can connect; the SDK refuses everyone else, and Essentials too until it was allowed. -->
+        <!-- The card and the pill in the Island. Exported so that the Island can connect; the SDK refuses everyone else, and the Island too until it was allowed. -->
         <service android:name=".island.IslandService" android:exported="true">
             <intent-filter>
                 <action android:name="com.sameerasw.island.PROVIDER" />

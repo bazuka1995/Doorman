@@ -5,6 +5,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import org.junit.Assert.assertNull
+import com.sameerasw.island.sdk.IslandActionType
+import com.sameerasw.island.sdk.IslandTone
+import com.sameerasw.island.sdk.IslandSurfaceKey
+import dev.doorman.island.CARD
+import dev.doorman.island.PILL
+import dev.doorman.island.hasPageFor
 import dev.doorman.island.islandPayload
 import dev.doorman.island.islandLine
 import dev.doorman.island.IslandLink
@@ -198,6 +204,21 @@ class ScreenshotTest {
         assertEquals("On, nobody", islandLine(on.copy(book = Book()), now)); assertEquals("Tap to start Shizuku", islandLine(on.copy(link = Link.NotRunning), now))
         assertNull(islandPayload(on.copy(link = Link.NotRunning), now).briefCards.single().pageHeightDp)
     }
+    @Test fun `a pill while the hotspot is on`() {
+        fun pill(s: DoorState) = islandPayload(s, now).items.singleOrNull()
+        fun DoorState.words() = pill(this)!!.compact.mapNotNull { it.text }
+        val quiet = on.copy(book = on.book.with(asking.copy(askedAt = now.wall - 11 * MIN)))
+        assertNull(pill(off)); assertNull(pill(on.copy(power = Power.TurningOff)))
+        assertEquals(listOf("3"), quiet.words()); assertEquals(IslandTone.ACCENT, pill(quiet)!!.compact.first().tone)
+        assertEquals("nobody: only the door", emptyList<String>(), on.copy(book = Book()).words())
+        assertEquals(listOf("Join?"), on.words()); assertEquals(IslandTone.ALERT, pill(on)!!.compact.first().tone)
+        assertEquals(islandPayload(on, now).briefCards.single().pageHeightDp, pill(on)!!.expanded!!.heightDp)
+        // Without Shizuku there's no page, so a tap opens Doorman.
+        val stopped = pill(quiet.copy(link = Link.NotRunning))!!
+        assertEquals(listOf(true, true, false), listOf(PILL, IslandSurfaceKey.brief(CARD), "other").map(on::hasPageFor))
+        assertEquals(false, on.copy(link = Link.NotRunning).hasPageFor(PILL))
+        assertNull(stopped.expanded); assertEquals(IslandActionType.OPEN_APP, stopped.interactions.onTap!!.type)
+    }
 
     @Test fun `Tab goes to the page that's open`() {
         lateinit var mode: InputModeManager
@@ -343,11 +364,51 @@ class ScreenshotTest {
         rule.tab("Door").performClick(); rule.waitForIdle(); rule.onNodeWithText("Who can join").assertIsDisplayed()
     }
 
+    private fun DoorState.glass(percent: Int) = copy(prefs = prefs.copy(glassBar = true, barOpacity = percent))
+    @Test fun glassBar() = long("glass-bar", on.glass(40))
+    @Test fun glassBarDark() = long("glass-bar-dark", on.glass(40), dark = true)
+    @Test fun glassBarOver() { show(on.glass(40)); rule.onRoot().performTouchInput { swipe(center, center.copy(y = centerY - 170f), 800) }; rule.waitForIdle(); shot("glass-bar-over") }
+    /** In the middle, as the lens must show the bar there as well as at its ends. */
+    @Test fun glassBarMiddle() = long("glass-bar-middle", on.glass(40), Tab.Hotspot)
+    @Test fun glassBarClear() = long("glass-bar-0", on.glass(0))
+    @Test fun glassBarFull() = long("glass-bar-90", on.glass(90))
+    @Test @Config(qualifiers = UNFOLDED) fun glassBarUnfolded() = long("unfolded-glass-bar", on.glass(40))
+
+    @Test fun `the see-through bar has a slider for how solid it is`() {
+        show(on, Tab.Settings); rule.onNodeWithText("See-through bar").performScrollTo().performClick(); assertEquals(1, asked.size)
+        rule.onNodeWithContentDescription("Opacity of the bar").assertDoesNotExist()
+    }
+
+    @Test @Config(qualifiers = "w412dp-h1900dp-420dpi") fun glassBarSettings() {
+        long("settings-glass-bar", on.glass(40), Tab.Settings)
+        rule.onNodeWithContentDescription("Opacity of the bar").performTouchInput { swipe(center.copy(x = width * .44f), centerRight, 400) }; rule.waitForIdle(); assertEquals("a step at a time", 5, asked.size)
+        rule.onNodeWithText("90%").assertExists()
+    }
+
+    /** From 0 to [to], as the pager slides there. How far it shot past, and when it stood still. */
+    private fun flight(to: Int): Pair<Float, Float> {
+        val f = Follower(0f); val damping = bounce(to.toFloat()); var t = 0f; var most = 0f
+        while (!f.isAt(to.toFloat())) { t += .008f; f.follow(to * (1 - (1 + 38 * t) * kotlin.math.exp(-38 * t)).coerceAtMost(1f).let { if (it > .9999f) 1f else it }, .008f, false, damping, 16f); most = maxOf(most, f.value - to); assertTrue(t < 3) }
+        return most to t
+    }
+
+    @Test fun `the lens shoots a little past its place and settles`() {
+        val (near, time) = flight(1); assertTrue("$near", near in .1f..(.2f)); assertTrue("$time", time in .5f..1.3f)
+        val (far, _) = flight(5); assertTrue("$far", far in .1f..(.3f))
+        val still = Follower(0f); still.follow(2f, .008f, true, .5f, 16f); assertTrue("without animations it's there at once", still.isAt(2f))
+    }
+
+    @Test fun askEveryTime() {
+        val each = on.copy(book = on.book.copy(askAlways = true, devices = on.book.devices + (away.mac to away.copy(askedAt = now.wall - 5000))))
+        show(each); assertEquals(setOf(asking.mac, away.mac), each.waiting(now).map { it.mac }.toSet())
+        rule.onNodeWithText("Ask every time").performScrollTo().performClick(); assertEquals(1, asked.size); shot("ask-every-time")
+    }
+
     /** What it looks like on its way. */
     @Test fun moving() {
         show(on); rule.mainClock.autoAdvance = false
         rule.tab("Settings").performClick()
-        repeat(5) { rule.mainClock.advanceTimeBy(64); shot("moving-$it") }
+        repeat(10) { rule.mainClock.advanceTimeBy(80); shot("moving-$it") }
     }
 
     @Test fun words() {

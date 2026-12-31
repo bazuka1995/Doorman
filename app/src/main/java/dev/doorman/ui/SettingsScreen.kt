@@ -9,14 +9,17 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import dev.doorman.BuildConfig
 import dev.doorman.CommandReceiver
 import dev.doorman.DoorState
 import dev.doorman.Link
 import dev.doorman.island.IslandLink
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(state: DoorState, act: Act, around: Around, modifier: Modifier = Modifier, titled: Boolean = true, alerts: @Composable () -> Unit = {}) {
@@ -40,20 +43,29 @@ fun SettingsScreen(state: DoorState, act: Act, around: Around, modifier: Modifie
 
         Section("Look") {
             SwitchRow("Use the phone's colours", "They come from your wallpaper, as in Android's own apps. Turned off, Doorman is green.", state.prefs.phoneColours, { on -> act { phoneColours(on) } })
+            HorizontalDivider(Modifier.padding(horizontal = 18.dp))
+            SwitchRow("See-through bar", "The bar with the tabs is frosted glass as well, so the page shows through it.", state.prefs.glassBar, { on -> act { glassBar(on) } })
+            if (state.prefs.glassBar) Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp)) {
+                // Under the finger at once: saving takes a moment.
+                var percent by remember(state.prefs.barOpacity) { mutableIntStateOf(state.prefs.barOpacity) }
+                Lines("Opacity of the bar", "$percent%")
+                Slider(percent.toFloat(), { v -> (v / 10).roundToInt().times(10).let { if (it != percent) { percent = it; act { barOpacity(it) } } } }, valueRange = 0f..90f, steps = 8,
+                    modifier = Modifier.semantics { contentDescription = "Opacity of the bar"; stateDescription = "$percent%" })
+            }
         }
 
-        Section("Essentials Island") {
+        Section("Island") {
             when (around.island) {
                 IslandLink.Connected -> {
-                    TapRow("Doorman is in the Brief", "Expand the Island and tap the Doorman card to switch the hotspot and see who's connected.", onClick = around.openIsland)
+                    TapRow("Doorman is in the Island", "While the hotspot is on, a door shows how many devices are connected, or that one wants to join. Tap it, or Doorman's card in the Brief, to see who and to switch the hotspot.", onClick = around.openIsland)
                     if (around.mayNotify) {
                         HorizontalDivider(Modifier.padding(horizontal = 18.dp))
                         if (around.watchHidden) TapRow("The lasting notification is hidden", "Tap to show it again: turn on the switch at the top of Android's page.", onClick = around.watchNotice)
                         else TapRow("Hide the lasting notification", "The Island shows the same. On Android's page that opens, turn off the switch at the top. You're still told when someone wants to join.", onClick = around.watchNotice)
                     }
                 }
-                IslandLink.NotAllowed -> TapRow("Add Doorman to the Brief", "In Essentials, open Island, then Island apps, turn on Doorman and tap Allow.", onClick = around.openIsland)
-                IslandLink.NotInstalled -> TapRow("Get Essentials", "A free app whose Island can show the hotspot around the camera, from any screen.", onClick = around.openIsland)
+                IslandLink.NotAllowed -> TapRow("Add Doorman to the Island", "In the Island app, open Island apps, turn on Doorman and tap Allow.", onClick = around.openIsland)
+                IslandLink.NotInstalled -> TapRow("Get Island", "A free app that can show the hotspot around the camera, from any screen.", onClick = around.openIsland)
             }
         }
 

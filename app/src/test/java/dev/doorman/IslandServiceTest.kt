@@ -58,13 +58,24 @@ class IslandServiceTest {
         attach(provider)
         val card = published.last().payload.briefCards.single()
         assertEquals("Doorman", card.title); assertNotNull(published.last().assets[card.iconId])
-        assertTrue("no pill", published.last().payload.items.isEmpty())
+        assertTrue("no pill while the hotspot is off", published.last().payload.items.isEmpty())
         // Every touch is answered, or the Island opens the app instead.
         provider.onSurfaceTouch("brief.doorman", MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 1f, 1f, 0))
         assertEquals(listOf("brief.doorman" to "keep_alive"), requests)
         // Essentials shows its last picture of the page the next time, perhaps on a locked phone.
         provider.releaseSurface("brief.doorman"); shadowOf(Looper.getMainLooper()).idle()
         assertEquals("brief.doorman" to 1, pictures.last())
+    }
+
+    /** Since the end of 2026 the Island is an app of its own, and Essentials only one of the apps in it. */
+    @Test fun `the Island app counts once it's installed`() {
+        val provider = connect()
+        ShadowBinder.setCallingUid(20001); assertTrue(provider.grantHost())
+        install("com.sameerasw.island", 20003)
+        assertEquals(IslandLink.NotAllowed, islandLink(context)); assertEquals("com.sameerasw.island", islandHost(context))
+        ShadowBinder.setCallingUid(20003); assertTrue(provider.grantHost())
+        assertEquals(IslandLink.Connected, islandLink(context))
+        attach(provider); assertEquals("Doorman", published.last().payload.briefCards.single().title)
     }
 
     @Test fun `other apps get nothing`() {

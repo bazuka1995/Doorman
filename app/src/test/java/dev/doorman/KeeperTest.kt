@@ -3,6 +3,7 @@ package dev.doorman
 import dev.doorman.data.Store
 import dev.doorman.hotspot.*
 import dev.doorman.rules.*
+import dev.doorman.ui.waiting
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -106,6 +107,83 @@ class KeeperTest {
         assertEquals(2, out.asked.size)
         k.allow(B); settled(); h.tries(B); settled()
         assertEquals(setOf(A, B), h.here)
+    }
+
+    @Test fun `asking every time asks again once a device has left`() = door { k, h ->
+        k.turnOn(); k.allowedOnly(true); k.askAlways(true); settled()
+        h.tries(A); settled(); assertEquals(listOf(A), out.asked)
+        k.allow(A); settled(); h.tries(A); settled(); assertEquals(setOf(A), h.here)
+        wait(60 * MIN); assertEquals("it stays for as long as it likes", setOf(A), h.here)
+        h.join(emptySet()); settled(); assertEquals(emptySet<String>(), h.saved.allowed)
+        assertTrue("not at the door until it tries", k.state.value.waiting(now()).isEmpty())
+        h.tries(A); settled(); assertEquals(emptySet<String>(), h.here); assertEquals(listOf(A, A), out.asked)
+        assertEquals(listOf(A), k.state.value.waiting(now()).map { it.mac })
+        k.allow(A); settled(); h.tries(A); settled(); assertEquals(setOf(A), h.here); assertNull(k.state.value.problem)
+    }
+
+    @Test fun `asking every time also asks about those who were always allowed`() = door { k, h ->
+        k.turnOn(); k.allowedOnly(true); k.allow(A); k.allow(B); settled(); h.join(setOf(A)); settled()
+        k.askAlways(true); settled(); assertEquals("whoever is in stays", setOf(A), h.here); assertEquals(setOf(A), h.saved.allowed)
+        h.tries(B); settled(); assertEquals(listOf(B), out.asked); assertEquals(setOf(A), h.here)
+        k.askAlways(false); settled(); h.tries(B); settled(); assertEquals("as it was before", setOf(A, B), h.here)
+    }
+
+    @Test fun `an answer that isn't used runs out`() = door { k, h ->
+        k.turnOn(); k.allowedOnly(true); k.askAlways(true); settled(); h.tries(A); settled(); k.allow(A); settled()
+        wait(4 * MIN); assertEquals(setOf(A), h.saved.allowed)
+        wait(MIN + 1000); assertEquals(emptySet<String>(), h.saved.allowed)
+        h.tries(A); settled(); assertEquals(2, out.asked.size)
+    }
+
+    @Test fun `asking every time doesn't ask about a restart of the hotspot`() = door { k, h ->
+        k.turnOn(); k.allowedOnly(true); k.askAlways(true); k.allow(A); settled(); h.join(setOf(A)); settled()
+        h.send(HotspotEvent.PowerIs(Power.TurningOff)); h.join(emptySet()); settled(); h.switch(false); settled() // they leave first, then it's off
+        wait(10_000); h.switch(true); settled(); h.tries(A); settled()
+        assertEquals(setOf(A), h.here); assertEquals(emptyList<String>(), out.asked)
+        h.switch(false); settled(); wait(3 * MIN); h.switch(true); settled(); h.tries(A); settled()
+        assertEquals("another evening", listOf(A), out.asked); assertEquals(emptySet<String>(), h.here)
+    }
+
+    @Test fun `with asking every time a guest comes and goes for the hour, and is then out`() = door { k, h ->
+        k.turnOn(); k.allowedOnly(true); k.askAlways(true); settled(); h.tries(A); settled(); k.guest(A, 60); settled(); h.tries(A); settled()
+        h.join(emptySet()); settled(); wait(20 * MIN); h.tries(A); settled(); assertEquals(setOf(A), h.here); assertEquals(1, out.asked.size)
+        wait(41 * MIN); assertEquals(emptySet<String>(), h.here); assertNull(k.state.value.problem)
+        h.tries(A); settled(); assertEquals(2, out.asked.size)
+    }
+
+    @Test fun `once let in isn't let in for good when asking stops`() = door { k, h ->
+        k.turnOn(); k.allowedOnly(true); k.askAlways(true); k.allow(A); k.allow(B); settled(); h.join(setOf(A, B)); settled()
+        h.join(setOf(B)); settled(); k.askAlways(false); settled()
+        assertEquals("only who's here", setOf(B), h.saved.allowed); assertEquals(setOf(B), h.here)
+        h.tries(A); settled(); assertEquals(listOf(A), out.asked)
+    }
+
+    @Test fun `with asking every time a device that gets more time may come back`() = door { k, h ->
+        k.turnOn(); k.allowedOnly(true); k.askAlways(true); k.allow(A); k.limits(A, 10, null); settled(); h.join(setOf(A)); settled()
+        wait(10 * MIN + 1000); assertEquals(emptySet<String>(), h.here)
+        k.moreTime(A, 15); settled(); h.tries(A); settled(); assertEquals(setOf(A), h.here)
+        k.pause(A, null); settled(); assertEquals(emptySet<String>(), h.here)
+        k.resume(A); settled(); h.tries(A); settled(); assertEquals(setOf(A), h.here); assertEquals(emptyList<String>(), out.asked)
+    }
+
+    @Test fun `asking every time drops nobody when Doorman comes back`() = door { k, h ->
+        k.turnOn(); k.allowedOnly(true); k.askAlways(true); k.allow(A); settled()
+        // It came in while Doorman was away, and the answer has run out since.
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
+        val second = FakeHotspot().apply { saved = h.saved; running = now; here = setOf(A) }
+        wait(1); val book = java.io.File(dir.root, "doorman.json").readText(); wait(20 * MIN); java.io.File(dir.root, "doorman.json").writeText(book)
+        val again = Keeper(second, Store(dir.root), { now() }, scope, out)
+        again.onLink(Link.Ready); second.send(HotspotEvent.Can(Abilities(canRefuse = true, maxDevices = 10))); second.send(HotspotEvent.PowerIs(Power.On)); settled()
+        assertEquals("not before it's known who's here", setOf(A), second.here)
+        second.send(HotspotEvent.Present(second.here)); settled()
+        assertEquals(setOf(A), second.here); assertEquals(setOf(A), second.saved.allowed)
+        scope.cancel()
+    }
+
+    @Test fun `asking every time does nothing with Everyone`() = door { k, h ->
+        k.turnOn(); k.askAlways(true); settled(); h.tries(A); settled(); assertEquals(setOf(A), h.here)
+        k.allowedOnly(true); settled(); assertEquals("whoever is in stays", setOf(A), h.here)
+        h.join(emptySet()); settled(); h.tries(A); settled(); assertEquals(listOf(A), out.asked)
     }
 
     @Test fun `a guest is let in for an hour, and asks again after`() = door { k, h ->

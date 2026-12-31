@@ -19,6 +19,9 @@ data class Prefs(
     val imported: Boolean = false,
     /** The colours Android makes of the wallpaper, or else Doorman's own green. */
     val phoneColours: Boolean = true,
+    /** The bar with the tabs is frosted glass too, with this much of its own colour, in percent. */
+    val glassBar: Boolean = false,
+    val barOpacity: Int = 40,
 )
 
 @Serializable

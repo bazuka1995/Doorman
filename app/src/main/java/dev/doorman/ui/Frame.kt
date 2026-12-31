@@ -123,6 +123,7 @@ fun Frame(state: DoorState, now: Now, makers: Makers, act: Act, around: Around, 
             val toDoor = remember { FocusRequester() }
             val doorIs = if (LocalLayoutDirection.current == LayoutDirection.Ltr) FocusDirection.Left else FocusDirection.Right
             var barHeight by remember { mutableStateOf(60.dp) }
+            val opacity = state.prefs.barOpacity.takeIf { state.prefs.glassBar }?.let { it / 100f }
             /** [end] is what of the screen's own edge is below it. */
             val pages = @Composable { end: Dp ->
                 val behind = rememberBehind()
@@ -153,13 +154,13 @@ fun Frame(state: DoorState, now: Now, makers: Makers, act: Act, around: Around, 
                     val shield = Modifier.pointerInput(typing, covered) {
                         if (!typing) awaitEachGesture { val d = awaitFirstDown(false, PointerEventPass.Initial); if (d.position.y > size.height - covered + 12.dp.toPx()) d.consume() }
                     }
-                    Box(Modifier.fillMaxSize().focusProperties { onEnter = { if (requestedFocusDirection == FocusDirection.Next || requestedFocusDirection == FocusDirection.Previous) inView.requestFocus() } }.focusGroup().then(shield).behindGlass(behind, LocalPaper.current, room)) {
+                    Box(Modifier.fillMaxSize().focusProperties { onEnter = { if (requestedFocusDirection == FocusDirection.Next || requestedFocusDirection == FocusDirection.Previous) inView.requestFocus() } }.focusGroup().then(shield).behindGlass(behind, LocalPaper.current, room, opacity != null)) {
                         // All pages stay: one that the pager had put aside for later use can't be moved to the other layout, and crashed the app on unfolding.
                         if (covering && !wide) page(0) { theDetail(true) }
                         else HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = tabs.size - 1, key = { tabs[it].name }) { i -> page(i) { if (tabs[i] == Tab.Door) theHome() else theOthers.getValue(tabs[i])(!wide) } }
                     }
                     // The keyboard needs the space more.
-                    if (!typing) GlassBar(tabs, pager, behind, ::go, Modifier.focusRequester(toBar).align(Alignment.BottomCenter).padding(horizontal = 28.dp).padding(bottom = end + LensOut + 6.dp).onSizeChanged { barHeight = with(density) { it.height.toDp() } }, canDrag = !covering || wide, up = inView)
+                    if (!typing) GlassBar(tabs, pager, behind, LocalPaper.current, ::go, Modifier.focusRequester(toBar).align(Alignment.BottomCenter).padding(horizontal = 28.dp).padding(bottom = end + LensOut + 6.dp).onSizeChanged { barHeight = with(density) { it.height.toDp() } }, opacity = opacity, canDrag = !covering || wide, up = inView)
                 }
             }
             if (wide) {

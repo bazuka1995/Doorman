@@ -19,7 +19,7 @@ fun report(context: Context): String = buildString {
     appendLine("Hotspot: ${s.power}, busy ${s.busy}, problem ${s.problem}")
     appendLine("Can: ${s.abilities}")
     appendLine("Settings: ${s.setup}, auto off ${s.setup?.autoOff} ${s.setup?.autoOffMinutes ?: "own time"}")
-    appendLine("Allowed only: ${s.book.allowedOnly}, timer ${s.prefs.timer}, always on watch ${s.prefs.alwaysOnWatch}, on watch ${app.watching}, really ${WatchService.isRunning}")
+    appendLine("Allowed only: ${s.book.allowedOnly}, asks every time ${s.book.askAlways}, timer ${s.prefs.timer}, always on watch ${s.prefs.alwaysOnWatch}, on watch ${app.watching}, really ${WatchService.isRunning}")
     appendLine("Unrestricted battery: ${context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)}, " +
         "exact alarms: ${context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()}")
     val now = now(context)
