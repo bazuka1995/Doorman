@@ -12,6 +12,7 @@ It needs [Shizuku](https://shizuku.rikka.app/), as Android keeps the hotspot's c
 
 - **The door** is the switch: tap it to turn the hotspot on or off. There's also a quick settings tile.
 - **Everyone or Allowed only.** With *Allowed only*, a device you haven't allowed is turned away and you get a notification with *Allow*, *For 1 hour* and *Block*. Everyone who's connected when you switch it on stays.
+- **Ask every time.** A switch under *Allowed only*: once a device has left, you're asked again when it comes back, also if you let it in before. After *Allow* it has 5 minutes to connect. A restart of the hotspot of under 2 minutes doesn't count as leaving, and a guest can come and go for its hour.
 - **Guests.** *For 1 hour* lets a device in for an hour. After that it's shut out by itself, and you're asked again if it wants back in. Its own page has *1 hour more* and *Always allow*.
 - **History:** who connected, when and for how long, for the last 30 days. It's at the bottom of the first page.
 - **For each device:** a name, block, pause (15 minutes, an hour or until you resume it), and time limits for each session and each day.
@@ -19,6 +20,7 @@ It needs [Shizuku](https://shizuku.rikka.app/), as Android keeps the hotspot's c
 - **All the hotspot's settings:** name, password, security, hidden, band, channel, how many devices, switching off by itself, and a QR code to join.
 - **In the Island:** while the hotspot is on, a door with the number of devices, or "Join?" when one wants in. Behind it, and behind a card in the Brief, the hotspot's switch, the time left, who's connected and who wants to join.
 - **Your phone's colours:** Doorman takes them from your wallpaper, the door too. For its own green, turn off *Settings › Use the phone's colours*.
+- **See-through bar** (*Settings › Look*): the bar with the tabs becomes frosted glass, with an opacity you choose.
 - **Tasker** can switch it on and off, change who can join and set the timer (Settings › Tasker).
 
 <img src="docs/pictures/colours.png" alt="Doorman with four wallpapers: rose, blue in the dark, sand and grey">

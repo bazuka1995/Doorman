@@ -238,7 +238,7 @@ class Keeper(
         standDown = turn { delay(20_000); if (!_state.value.on && !_state.value.busy) outside.watch(prefs.alwaysOnWatch) }
     }
 
-    private fun stopAskingAll() = book.devices.values.forEach { if (it.standing == Standing.New && it.askedAt > 0) outside.stopAsking(it.mac) }
+    private fun stopAskingAll() = book.devices.values.forEach { if (it.askedAt > 0) outside.stopAsking(it.mac) }
 
     private fun onTurnedAway(event: HotspotEvent.TurnedAway) {
         val now = clock()
@@ -250,7 +250,7 @@ class Keeper(
         val device = (book.devices[event.mac] ?: Device(event.mac, firstSeen = now.wall)).copy(askedAt = now.wall)
         book = book.with(device)
         save()
-        if (device.standing == Standing.New && device.refusal(now) == null && device.quietUntil <= now.wall) outside.ask(device)
+        if (!book.admits(device, now) && device.refusal(now) == null && device.quietUntil <= now.wall) outside.ask(device)
     }
 
     /** What another app, or an earlier Doorman, left in Android's lists. */
@@ -284,7 +284,8 @@ class Keeper(
     private fun counted(now: Now) = if (resumed) book else book.tick(now)
 
     private fun writeLists(now: Now): Boolean {
-        val want = book.lists(now)
+        // Not known yet who's here: with *Ask every time* somebody may have come in while Doorman was away, and would be dropped.
+        val want = book.lists(now).let { if (resumed && book.asksEach) it.copy(allowed = it.allowed + (runCatching { hotspot.lists().allowed }.getOrDefault(emptySet()) - it.blocked)) else it }
         val ok = try { hotspot.lists() == want || hotspot.write(want).also { ok ->
             Log.add("lists: ${want.allowed.size} allowed, ${want.blocked.size} blocked, allowed only: ${want.allowedOnly}${if (ok) "" else ", not saved"}")
         } } catch (e: Throwable) { Log.add("lists failed: ${e.brief()}"); false }
@@ -402,15 +403,31 @@ class Keeper(
         else b.copy(allowedOnly = true, allowWhoIsHere = b.allowWhoIsHere || (resumed && !b.allowedOnly)).welcome(b.present)
     }
 
-    private fun Book.welcome(macs: Set<String>) = macs.fold(this) { all, mac -> all.change(mac) { if (it.standing == Standing.New) it.copy(standing = Standing.Allowed) else it } }
+    /** Whoever has left has to be let in again, or no longer. Those who are in stay. */
+    fun askAlways(on: Boolean) = change { b ->
+        if (b.askAlways == on) b
+        else b.copy(askAlways = on, devices = b.devices.mapValues { (mac, d) -> if (mac in b.present) d else d.copy(pass = 0) }).let { new -> if (!b.allowedOnly) new else new.copy(allowWhoIsHere = b.allowWhoIsHere || resumed).welcome(b.present.filterTo(mutableSetOf()) { b.admits(b.devices[it] ?: Device(it), clock()) }) }
+    }
 
-    fun allow(mac: String) = letIn(mac) { it.copy(standing = Standing.Allowed, pausedUntil = null, quietUntil = 0, guestUntil = null) }
+    /** With *Ask every time* they're only let in for now, or all of them would be allowed for good once that's switched off. */
+    private fun Book.welcome(macs: Set<String>) = macs.fold(this) { all, mac ->
+        all.change(mac) { if (it.guestLeft(clock()) != null) it else it.copy(standing = if (it.standing == Standing.New && !askAlways) Standing.Allowed else it.standing, pass = FOREVER) }
+    }
+
+    /** What it was allowed before is kept, for when *Ask every time* is switched off. */
+    fun allow(mac: String) = letIn(mac) { d ->
+        val standing = if (!book.asksEach || (d.standing == Standing.Allowed && d.guestUntil == null)) Standing.Allowed else Standing.New
+        d.copy(standing = standing, pausedUntil = null, quietUntil = 0, guestUntil = null).mayCome()
+    }
+
+    /** With *Ask every time*: it needn't be asked about for as long as it's here, or takes to come in. */
+    private fun Device.mayCome() = copy(pass = if (mac in book.present) FOREVER else clock().wall + JOIN_WITHIN, askedAt = 0)
 
     /** Allowed for [minutes], or that much longer if it's a guest already. Someone who's always allowed stays so. */
     fun guest(mac: String, minutes: Int) = letIn(mac) { d ->
         val now = clock()
-        if (d.allowed(now) && d.guestUntil == null) d.copy(pausedUntil = null)
-        else d.copy(standing = Standing.Allowed, pausedUntil = null, quietUntil = 0, guestUntil = now.wall + (d.guestLeft(now) ?: 0) + minutes * 60_000L)
+        if (if (book.asksEach) d.pass == FOREVER else d.allowed(now) && d.guestUntil == null) d.copy(pausedUntil = null)
+        else d.copy(pass = 0, askedAt = 0, standing = Standing.Allowed, pausedUntil = null, quietUntil = 0, guestUntil = now.wall + (d.guestLeft(now) ?: 0) + minutes * 60_000L)
     }
 
     fun block(mac: String) = change(mac) { it.copy(standing = Standing.Blocked, pausedUntil = null, guestUntil = null) }
@@ -421,7 +438,7 @@ class Keeper(
     /** [minutes] null: until it's ended by hand. */
     fun pause(mac: String, minutes: Int?) = change(mac) { it.copy(pausedUntil = minutes?.let { m -> clock().wall + m * 60_000L } ?: FOREVER) }
 
-    fun resume(mac: String) = letIn(mac) { it.copy(pausedUntil = null) }
+    fun resume(mac: String) = letIn(mac) { it.copy(pausedUntil = null).mayCome() }
 
     fun limits(mac: String, session: Int?, day: Int?) = change(mac) {
         // More time given on one limit stays when the other is changed.
@@ -432,7 +449,7 @@ class Keeper(
     fun moreTime(mac: String, minutes: Int) = letIn(mac) { d ->
         val more = minutes * 60_000L
         fun extra(left: Long?, now: Long) = if (left == null) now else now + more + (-left).coerceAtLeast(0)
-        d.copy(extraSession = extra(d.sessionLeft, d.extraSession), extraToday = extra(d.dayLeft, d.extraToday))
+        d.copy(extraSession = extra(d.sessionLeft, d.extraSession), extraToday = extra(d.dayLeft, d.extraToday)).mayCome()
     }
 
     fun rename(mac: String, name: String) = change(mac) { it.copy(name = name.trim().take(40).ifEmpty { null }) }
@@ -505,7 +522,7 @@ class Keeper(
         Log.add("handed back: $ok")
         if (!ok) return@turn problem(Problem.ListsNotSaved)
         book.devices.keys.forEach(outside::stopAsking)
-        applied { it.forget(it.devices.keys).copy(allowedOnly = false) }
+        applied { it.forget(it.devices.keys).copy(allowedOnly = false, askAlways = false) }
         say("Done. You can remove Doorman now")
     }
 
@@ -518,6 +535,8 @@ class Keeper(
     fun alwaysOnWatch(on: Boolean) = turn { prefs = prefs.copy(alwaysOnWatch = on); save(); outside.watch(on || _state.value.on) }
     fun commands(on: Boolean) = turn { prefs = prefs.copy(commands = on); save() }
     fun phoneColours(on: Boolean) = turn { prefs = prefs.copy(phoneColours = on); save() }
+    fun glassBar(on: Boolean) = turn { prefs = prefs.copy(glassBar = on); save() }
+    fun barOpacity(percent: Int) = turn { prefs = prefs.copy(barOpacity = percent.coerceIn(0, 100)); save() }
     fun changeToken() = turn { prefs = prefs.copy(token = newToken()); save() }
     fun dismissProblem() = turn { if (_state.value.problem == Problem.NeedsRestart) dismissed = leaving.keys; if (_state.value.problem == Problem.CantStop) restartAsked = null; problem(null) }
 }

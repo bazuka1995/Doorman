@@ -26,7 +26,8 @@ import dev.doorman.rules.*
 
 @Composable
 fun DeviceScreen(d: Device, state: DoorState, now: Now, makers: Makers, act: Act, onBack: () -> Unit, modifier: Modifier = Modifier, alerts: @Composable () -> Unit = {}) {
-    val always = d.standing == Standing.Allowed && d.guestUntil == null
+    val each = state.book.asksEach
+    val always = !each && d.standing == Standing.Allowed && d.guestUntil == null
     val guest = state.guestLeft(d, now) != null
     val here = d.mac in state.book.present
     val refused = d.refusal(now)
@@ -40,7 +41,7 @@ fun DeviceScreen(d: Device, state: DoorState, now: Now, makers: Makers, act: Act
             IconButton({ renaming = true }) { Icon(Icons.Rounded.Edit, "Rename") }
         }
         Text(
-            state.note(d, now) ?: state.guestNote(d, now)?.let { if (here) "$it, connected" else it } ?: when { here && always -> "Connected, always allowed"; here -> "Connected"; always -> "Allowed, not here now"; d.guestUntil != null && !d.allowed(now) -> "Guest time is over, not here now"; else -> "Not here now" },
+            state.note(d, now) ?: state.guestNote(d, now)?.let { if (here) "$it, connected" else it } ?: when { here && always -> "Connected, always allowed"; here -> "Connected"; always -> "Allowed, not here now"; each && state.book.admits(d, now) -> "Allowed, hasn't connected yet"; each -> "Not here now, asks when it comes back"; d.guestUntil != null && !d.allowed(now) -> "Guest time is over, not here now"; else -> "Not here now" },
             style = MaterialTheme.typography.bodyLarge, color = if (refused != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
@@ -51,10 +52,11 @@ fun DeviceScreen(d: Device, state: DoorState, now: Now, makers: Makers, act: Act
                 Refusal.Blocked -> Button({ act { unblock(d.mac) } }) { Text("Unblock") }
                 Refusal.Paused -> Button({ act { resume(d.mac) } }) { Text("Resume") }
                 Refusal.SessionOver, Refusal.DayOver -> Button({ act { moreTime(d.mac, 15) } }) { Text("Give 15 more minutes") }
-                null -> if (d.standing == Standing.New || d.guestUntil != null) Button({ act { allow(d.mac) } }) { Text("Always allow") }
+                null -> if (each) { if (guest || !state.book.admits(d, now)) Button({ act { allow(d.mac) } }) { Text("Allow") } }
+                    else if (d.standing == Standing.New || d.guestUntil != null) Button({ act { allow(d.mac) } }) { Text("Always allow") }
             }
             // With Everyone there's nothing to be a guest of: it can come in anyway.
-            if (refused == null && (guest || (d.standing == Standing.New && state.book.allowedOnly))) FilledTonalButton({ act { guest(d.mac, GUEST_MINUTES) } }) { Text(if (guest) "1 hour more" else "Allow for 1 hour") }
+            if (refused == null && (guest || (state.book.allowedOnly && !state.book.admits(d, now)))) FilledTonalButton({ act { guest(d.mac, GUEST_MINUTES) } }) { Text(if (guest) "1 hour more" else "Allow for 1 hour") }
             if (refused != Refusal.Blocked) OutlinedButton({ act { block(d.mac) } }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Block") }
         }
         if (can && (refused != null || state.link != Link.Ready)) Text(

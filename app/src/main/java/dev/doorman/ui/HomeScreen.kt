@@ -40,7 +40,7 @@ data class Around(
 
 /** Asked in the last ten minutes and nobody answered yet. */
 fun DoorState.waiting(now: Now): List<Device> = if (!book.allowedOnly || !on) emptyList() else book.devices.values.filter {
-    it.standing == Standing.New && it.mac !in book.present && it.refusal(now) == null && it.quietUntil <= now.wall && it.askedAt > 0 && now.wall - it.askedAt < 10 * 60_000
+    !book.admits(it, now) && it.mac !in book.present && it.refusal(now) == null && it.quietUntil <= now.wall && it.askedAt > 0 && now.wall - it.askedAt < 10 * 60_000
 }.sortedByDescending { it.askedAt }
 
 @Composable
@@ -55,17 +55,22 @@ fun HomeScreen(state: DoorState, now: Now, makers: Makers, act: Act, around: Aro
         Entrance(state, now, act, onShare)
 
         Section("Who can join") {
+            val can = state.link == Link.Ready && state.canRefuse
             Column(Modifier.padding(14.dp)) {
-                val can = state.link == Link.Ready && state.canRefuse
                 TwoWay("Everyone", "Allowed only", book.allowedOnly, can) { on -> act { allowedOnly(on) } }
                 Text(
                     when {
                         !state.canRefuse -> "This phone's hotspot can't refuse single devices."
+                        book.asksEach -> "Nobody gets in without your answer, also devices you let in before."
                         book.allowedOnly -> "A device you haven't allowed is turned away, and you're asked about it."
                         else -> "Anyone with the password, except devices you've blocked. Switching to Allowed only keeps everyone who's connected."
                     },
                     Modifier.padding(start = 6.dp, end = 6.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            if (book.allowedOnly && state.canRefuse) {
+                HorizontalDivider(Modifier.padding(horizontal = 18.dp))
+                SwitchRow("Ask every time", "Once a device has left, you're asked again when it comes back.", book.askAlways, { on -> act { askAlways(on) } }, enabled = can)
             }
         }
 
@@ -97,7 +102,7 @@ fun HomeScreen(state: DoorState, now: Now, makers: Makers, act: Act, around: Aro
             Column(Modifier.animateContentSize()) {
                 known.take(if (all) known.size else 3).forEachIndexed { i, d ->
                     if (i > 0) HorizontalDivider(Modifier.padding(start = 74.dp, end = 18.dp))
-                    DeviceRow(d, makers, listOfNotNull(state.guestNote(d, now) ?: "Allowed".takeIf { d.allowed(now) && d.guestUntil == null }, d.sessionLimit?.let { "${minutes(it)} a session" }, d.dayLimit?.let { "${minutes(it)} a day" }).joinToString().ifEmpty { lastHere(d, now) }) { onDevice(d.mac) }
+                    DeviceRow(d, makers, listOfNotNull(state.guestNote(d, now) ?: "Allowed".takeIf { d.guestUntil == null && if (book.allowedOnly) book.admits(d, now) else d.allowed(now) }, d.sessionLimit?.let { "${minutes(it)} a session" }, d.dayLimit?.let { "${minutes(it)} a day" }).joinToString().ifEmpty { lastHere(d, now) }) { onDevice(d.mac) }
                 }
                 if (known.size > 3 && !all) TextButton({ all = true }, Modifier.padding(horizontal = 8.dp)) { Text("Show all ${known.size}") }
             }
@@ -179,7 +184,7 @@ private fun TimerPanel(state: DoorState, now: Now, act: Act) {
 
 @Composable
 private fun Waiting(d: Device, makers: Makers, act: Act) = Column(Modifier.padding(18.dp)) {
-    Lines(d.name ?: d.hostName ?: "Unknown device", "Its address ends in ${d.mac.tail()}. A device can only say its name once it's in.")
+    Lines(d.name ?: d.hostName ?: "Unknown device", if (d.name ?: d.hostName != null) "Its address ends in ${d.mac.tail()}." else "Its address ends in ${d.mac.tail()}. A device can only say its name once it's in.")
     FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Button({ act { allow(d.mac) } }) { Text("Allow") }
         FilledTonalButton({ act { guest(d.mac, GUEST_MINUTES) } }) { Text("For 1 hour") }

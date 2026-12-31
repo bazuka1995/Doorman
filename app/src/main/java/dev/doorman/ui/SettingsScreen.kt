@@ -9,14 +9,17 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import dev.doorman.BuildConfig
 import dev.doorman.CommandReceiver
 import dev.doorman.DoorState
 import dev.doorman.Link
 import dev.doorman.island.IslandLink
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(state: DoorState, act: Act, around: Around, modifier: Modifier = Modifier, titled: Boolean = true, alerts: @Composable () -> Unit = {}) {
@@ -40,6 +43,15 @@ fun SettingsScreen(state: DoorState, act: Act, around: Around, modifier: Modifie
 
         Section("Look") {
             SwitchRow("Use the phone's colours", "They come from your wallpaper, as in Android's own apps. Turned off, Doorman is green.", state.prefs.phoneColours, { on -> act { phoneColours(on) } })
+            HorizontalDivider(Modifier.padding(horizontal = 18.dp))
+            SwitchRow("See-through bar", "The bar with the tabs is frosted glass as well, so the page shows through it.", state.prefs.glassBar, { on -> act { glassBar(on) } })
+            if (state.prefs.glassBar) Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 14.dp)) {
+                // Under the finger at once: saving takes a moment.
+                var percent by remember(state.prefs.barOpacity) { mutableIntStateOf(state.prefs.barOpacity) }
+                Lines("Opacity of the bar", "$percent%")
+                Slider(percent.toFloat(), { v -> (v / 10).roundToInt().times(10).let { if (it != percent) { percent = it; act { barOpacity(it) } } } }, valueRange = 0f..90f, steps = 8,
+                    modifier = Modifier.semantics { contentDescription = "Opacity of the bar"; stateDescription = "$percent%" })
+            }
         }
 
         Section("Island") {
