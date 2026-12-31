@@ -52,9 +52,12 @@ fun islandPayload(s: DoorState, now: Now) = IslandPayload(briefCards = listOf(Br
 
 enum class IslandLink { NotInstalled, NotAllowed, Connected }
 
-/** Whether Essentials, or its separate Island app, is there and may show Doorman. */
+/** The app with the Island in it. It moved from Essentials into one of its own, so where that's installed it's the one that counts. */
+fun islandHost(context: Context): String? = listOf(IslandSchema.ISLAND_HOST_PACKAGE, IslandSchema.DEFAULT_HOST_PACKAGE)
+    .firstOrNull { runCatching { context.packageManager.getPackageInfo(it, 0) }.isSuccess }
+
+/** Whether the Island is there and may show Doorman. */
 fun islandLink(context: Context): IslandLink {
-    val grants = HostGrantStore(context)
-    val there = IslandSchema.ALLOWED_HOSTS.filter { runCatching { context.packageManager.getPackageInfo(it, 0) }.isSuccess }
-    return when { there.any(grants::isAuthorized) -> IslandLink.Connected; there.isNotEmpty() -> IslandLink.NotAllowed; else -> IslandLink.NotInstalled }
+    val host = islandHost(context) ?: return IslandLink.NotInstalled
+    return if (HostGrantStore(context).isAuthorized(host)) IslandLink.Connected else IslandLink.NotAllowed
 }

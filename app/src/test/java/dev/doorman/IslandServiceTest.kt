@@ -67,6 +67,17 @@ class IslandServiceTest {
         assertEquals("brief.doorman" to 1, pictures.last())
     }
 
+    /** Since the end of 2026 the Island is an app of its own, and Essentials only one of the apps in it. */
+    @Test fun `the Island app counts once it's installed`() {
+        val provider = connect()
+        ShadowBinder.setCallingUid(20001); assertTrue(provider.grantHost())
+        install("com.sameerasw.island", 20003)
+        assertEquals(IslandLink.NotAllowed, islandLink(context)); assertEquals("com.sameerasw.island", islandHost(context))
+        ShadowBinder.setCallingUid(20003); assertTrue(provider.grantHost())
+        assertEquals(IslandLink.Connected, islandLink(context))
+        attach(provider); assertEquals("Doorman", published.last().payload.briefCards.single().title)
+    }
+
     @Test fun `other apps get nothing`() {
         val provider = connect()
         ShadowBinder.setCallingUid(20002)

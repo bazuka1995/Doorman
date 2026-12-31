@@ -25,8 +25,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import com.sameerasw.island.sdk.IslandSchema
 import dev.doorman.island.IslandLink
+import dev.doorman.island.islandHost
 import dev.doorman.island.islandLink
 import dev.doorman.hotspot.openShizuku
 import dev.doorman.ui.Around
@@ -99,8 +99,8 @@ class MainActivity : ComponentActivity() {
             watchNotice = { startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName).putExtra(Settings.EXTRA_CHANNEL_ID, Notices.WATCH)) },
             island = islandLink(this),
             openIsland = {
-                val essentials = IslandSchema.ALLOWED_HOSTS.firstNotNullOfOrNull { packageManager.getLaunchIntentForPackage(it) }
-                if (essentials != null) runCatching { startActivity(essentials) } else web("https://github.com/sameerasw/essentials")
+                val host = islandHost(this)?.let { packageManager.getLaunchIntentForPackage(it) }
+                if (host != null) runCatching { startActivity(host) } else web("https://github.com/sameerasw/Island")
             },
         )
     }

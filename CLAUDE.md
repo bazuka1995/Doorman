@@ -30,7 +30,7 @@ The person can share a report (Settings), which has the last 300 log lines and t
 - `hotspot/Hotspot.kt`: what the keeper needs of a hotspot. `SystemHotspot.kt`: the real one. `ShizukuLink.kt`: whether Shizuku is ready.
 - `App.kt`, `WatchService.kt`, `Notices.kt`, `Receivers.kt`, `DoorTile.kt`: the outside. `Report.kt`, `Log.kt`: finding out what happened.
 - `ui/`: `Frame.kt` puts the screens together: pages to swipe between (from 600 dp the door stays left, split on the fold; the same screens move between both layouts, or folding closed an open question), `Door.kt` draws the door, `Glass.kt` the bar with the lens.
-- `island/`: the card in the Essentials Island. `IslandCard.kt` what Essentials is told, `IslandPage.kt` what's drawn behind the card, `IslandService.kt` the connection. `com/sameerasw/island` (and `aidl/`) is Essentials' own SDK, copied unchanged from the Homey app; see its `NOTICE.txt`.
+- `island/`: the card in the Island, since the end of 2026 an app of its own (`com.sameerasw.island`) and no longer part of Essentials; `islandHost` picks it where it's installed. `IslandCard.kt` what Essentials is told, `IslandPage.kt` what's drawn behind the card, `IslandService.kt` the connection. `com/sameerasw/island` (and `aidl/`) is Essentials' own SDK, copied unchanged from the Homey app; see its `NOTICE.txt`.
 - `src/debug` and `src/release` each have a `Parts.kt`: only the debug build has the pretend hotspot.
 
 ## Why it's like this

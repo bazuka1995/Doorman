@@ -42,7 +42,7 @@ fun SettingsScreen(state: DoorState, act: Act, around: Around, modifier: Modifie
             SwitchRow("Use the phone's colours", "They come from your wallpaper, as in Android's own apps. Turned off, Doorman is green.", state.prefs.phoneColours, { on -> act { phoneColours(on) } })
         }
 
-        Section("Essentials Island") {
+        Section("Island") {
             when (around.island) {
                 IslandLink.Connected -> {
                     TapRow("Doorman is in the Brief", "Expand the Island and tap the Doorman card to switch the hotspot and see who's connected.", onClick = around.openIsland)
@@ -52,8 +52,8 @@ fun SettingsScreen(state: DoorState, act: Act, around: Around, modifier: Modifie
                         else TapRow("Hide the lasting notification", "The Island shows the same. On Android's page that opens, turn off the switch at the top. You're still told when someone wants to join.", onClick = around.watchNotice)
                     }
                 }
-                IslandLink.NotAllowed -> TapRow("Add Doorman to the Brief", "In Essentials, open Island, then Island apps, turn on Doorman and tap Allow.", onClick = around.openIsland)
-                IslandLink.NotInstalled -> TapRow("Get Essentials", "A free app whose Island can show the hotspot around the camera, from any screen.", onClick = around.openIsland)
+                IslandLink.NotAllowed -> TapRow("Add Doorman to the Brief", "In the Island app, open Island apps, turn on Doorman and tap Allow.", onClick = around.openIsland)
+                IslandLink.NotInstalled -> TapRow("Get Island", "A free app that can show the hotspot around the camera, from any screen.", onClick = around.openIsland)
             }
         }
 
