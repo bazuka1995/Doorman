@@ -57,7 +57,7 @@ fun SettingsScreen(state: DoorState, act: Act, around: Around, modifier: Modifie
         Section("Island") {
             when (around.island) {
                 IslandLink.Connected -> {
-                    TapRow("Doorman is in the Island", "While the hotspot is on, a door shows how many devices are connected, or that one wants to join. Tap it, or Doorman's card in the Brief, to see who and to switch the hotspot.", onClick = around.openIsland)
+                    TapRow("Doorman is in the Island", "While the hotspot is on, a door shows how many devices are connected, or that one wants to join. Tap it, or the Hotspot card in the Brief, to see who and to switch the hotspot.", onClick = around.openIsland)
                     if (around.mayNotify) {
                         HorizontalDivider(Modifier.padding(horizontal = 18.dp))
                         if (around.watchHidden) TapRow("The lasting notification is hidden", "Tap to show it again: turn on the switch at the top of Android's page.", onClick = around.watchNotice)

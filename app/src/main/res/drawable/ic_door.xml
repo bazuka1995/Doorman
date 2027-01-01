@@ -1,4 +1,7 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
-        android:pathData="M5,21V9a7,7 0 0,1 14,0V21H21v2H3V21ZM7,21H17V9A5,5 0 0,0 7,9ZM9,21V9.4a3,3 0 0,1 1.2,-2.4L14,5.2V21ZM11.8,13.2a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0Z" />
+        android:pathData="M5,21V9a7,7 0 0,1 14,0V21H21v2H3V21ZM6.5,21H17.5V9A5.5,5.5 0 0,0 6.5,9Z" />
+    <!-- Reaches into the frame, or a thin line shows between them. -->
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M5.7,21.5V9a6.3,6.3 0 0,1 2,-4.6L11.5,6.6V21.5ZM9,14a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0Z" />
 </vector>

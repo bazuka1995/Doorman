@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Doorman</string>
-    <string name="tile">Doorman</string>
+    <string name="tile">Hotspot</string>
     <string name="island">Your hotspot: how many are connected, who they are, and its switch</string>
     <string name="channel_watch">On watch</string>
     <string name="channel_ask">Someone wants to join</string>

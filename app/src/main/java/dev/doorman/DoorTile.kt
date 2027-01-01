@@ -2,6 +2,7 @@ package dev.doorman
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
@@ -14,6 +15,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+
+/** The door stands open while the hotspot is on, in the tile as in the Island. */
+fun doorIcon(open: Boolean) = if (open) R.drawable.ic_door else R.drawable.ic_door_shut
 
 /** The hotspot in quick settings. */
 class DoorTile : TileService() {
@@ -31,6 +35,7 @@ class DoorTile : TileService() {
         val on = s.on || s.power == Power.TurningOn
         tile.state = if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.label = getString(R.string.tile)
+        tile.icon = Icon.createWithResource(this, doorIcon(on))
         tile.subtitle = when {
             s.link != Link.Ready && s.link != Link.Checking -> "Shizuku isn't ready"
             s.busy || s.power == Power.TurningOn || s.power == Power.TurningOff -> "One moment"

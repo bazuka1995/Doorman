@@ -11,6 +11,7 @@ import android.view.MotionEvent
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.sameerasw.island.sdk.*
+import dev.doorman.hotspot.Power
 import dev.doorman.island.*
 import org.junit.Assert.*
 import org.junit.Before
@@ -57,7 +58,7 @@ class IslandServiceTest {
         assertTrue(provider.grantHost()); assertEquals(IslandLink.Connected, islandLink(context))
         attach(provider)
         val card = published.last().payload.briefCards.single()
-        assertEquals("Doorman", card.title); assertNotNull(published.last().assets[card.iconId])
+        assertEquals("Hotspot", card.title); assertNotNull(published.last().assets[card.iconId])
         assertTrue("no pill while the hotspot is off", published.last().payload.items.isEmpty())
         // Every touch is answered, or the Island opens the app instead.
         provider.onSurfaceTouch("brief.doorman", MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 1f, 1f, 0))
@@ -75,12 +76,24 @@ class IslandServiceTest {
         assertEquals(IslandLink.NotAllowed, islandLink(context)); assertEquals("com.sameerasw.island", islandHost(context))
         ShadowBinder.setCallingUid(20003); assertTrue(provider.grantHost())
         assertEquals(IslandLink.Connected, islandLink(context))
-        attach(provider); assertEquals("Doorman", published.last().payload.briefCards.single().title)
+        attach(provider); assertEquals("Hotspot", published.last().payload.briefCards.single().title)
     }
 
     @Test fun `other apps get nothing`() {
         val provider = connect()
         ShadowBinder.setCallingUid(20002)
         assertFalse(provider.grantHost()); attach(provider); assertTrue(published.isEmpty())
+    }
+
+    @Test fun `the tile is called Hotspot, with a door that opens`() {
+        val tile = Robolectric.buildService(DoorTile::class.java).create().get()
+        fun shown(power: Power): android.service.quicksettings.Tile {
+            val state = Keeper::class.java.getDeclaredField("_state").apply { isAccessible = true }.get(context.keeper) as kotlinx.coroutines.flow.MutableStateFlow<DoorState>
+            tile.onStopListening(); state.value = DoorState(Link.Ready, power = power); tile.onStartListening(); shadowOf(Looper.getMainLooper()).idle()
+            return tile.qsTile
+        }
+        for ((power, door) in listOf(Power.Off to R.drawable.ic_door_shut, Power.TurningOn to R.drawable.ic_door, Power.On to R.drawable.ic_door, Power.TurningOff to R.drawable.ic_door_shut)) {
+            val t = shown(power); assertEquals("Hotspot", t.label); assertEquals("$power", door, t.icon.resId)
+        }
     }
 }

@@ -24,7 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.doorman.DoorState
 import dev.doorman.GUEST_MINUTES
-import dev.doorman.R
+import dev.doorman.doorIcon
 import dev.doorman.data.Makers
 import dev.doorman.rules.Now
 import dev.doorman.rules.tick
@@ -46,7 +46,7 @@ fun IslandPage(state: DoorState, now: Now, makers: Makers, locked: Boolean, act:
         val front by animateColorAsState(if (state.on) c.onPrimary else c.onSurface, label = "words")
         Surface(state.on, { on -> act { if (on) turnOn() else turnOff() } }, Modifier.fillMaxWidth().semantics { role = Role.Switch }, enabled = can, shape = RoundedCornerShape(22.dp), color = back, contentColor = front) {
             Row(Modifier.heightIn(min = 68.dp).padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Icon(painterResource(R.drawable.ic_door), null, Modifier.size(26.dp))
+                Icon(painterResource(doorIcon(state.on)), null, Modifier.size(26.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Hotspot", style = MaterialTheme.typography.titleMedium)
                     Text(

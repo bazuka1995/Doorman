@@ -39,7 +39,7 @@ class IslandService : ComposeIslandProviderService() {
         scope.launch {
             publishing?.cancel()
             publishing = launch {
-                val icon = mapOf(ICON to icon())
+                val icon = mapOf(ICON to icon(R.drawable.ic_door), SHUT to icon(R.drawable.ic_door_shut))
                 app.keeper.state.transformLatest { s ->
                     // A question goes away by itself after a while, without anything having happened.
                     do { emit(islandPayload(s, now(this@IslandService))); val asking = s.waiting(now(this@IslandService)).isNotEmpty(); if (asking) delay(30_000) } while (asking)
@@ -94,7 +94,7 @@ class IslandService : ComposeIslandProviderService() {
         }
     }
 
-    private fun icon(): Bitmap = createBitmap(96, 96).also { bitmap ->
-        ContextCompat.getDrawable(this, R.drawable.ic_door)!!.mutate().run { setTint(android.graphics.Color.WHITE); setBounds(0, 0, 96, 96); draw(Canvas(bitmap)) }
+    private fun icon(id: Int): Bitmap = createBitmap(96, 96).also { bitmap ->
+        ContextCompat.getDrawable(this, id)!!.mutate().run { setTint(android.graphics.Color.WHITE); setBounds(0, 0, 96, 96); draw(Canvas(bitmap)) }
     }
 }

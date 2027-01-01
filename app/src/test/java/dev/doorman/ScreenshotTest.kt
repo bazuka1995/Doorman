@@ -1,6 +1,11 @@
 package dev.doorman
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -190,6 +195,10 @@ class ScreenshotTest {
         a = a.copy(island = IslandLink.NotInstalled); rule.waitForIdle(); rule.onNodeWithText("Without them, nobody is asked", substring = true).assertExists()
     }
 
+    @Test fun `the door's two pictures`() {
+        rule.setContent { Column(Modifier.background(Color(0xFF12463B)).testTag("doors")) { listOf(22, 96).forEach { size -> Row { listOf(false, true).forEach { Icon(painterResource(doorIcon(it)), null, Modifier.padding(12.dp).size(size.dp), Color.White) } } } } }
+        rule.onNodeWithTag("doors").captureRoboImage("build/outputs/roborazzi/doors.png")
+    }
     @Test fun islandLight() = island("light", past, dark = false)
     @Test fun islandOff() = island("off", off)
     @Test fun `the Island on a locked phone names nobody and changes nothing`() {

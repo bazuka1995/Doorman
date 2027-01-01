@@ -100,6 +100,11 @@ see "2 devices connected"
 tap "Hotspot"
 see "Hotspot is off"
 says "." "dumpsys activity services $P | grep -c isForeground=true | grep -x 0" "off watch again"
+echo "== The tile"
+adb shell cmd statusbar add-tile $P/$P.DoorTile; adb shell cmd statusbar expand-settings; sleep 4; picture tile-shut
+adb shell cmd statusbar click-tile $P/$P.DoorTile; sleep 5; picture tile-open
+says "isForeground=true" "dumpsys activity services $P" "switched on by the tile"
+adb shell cmd statusbar click-tile $P/$P.DoorTile; adb shell cmd statusbar collapse
 crashed
 adb shell pidof $P >/dev/null || fail "the app, still running at the end"
 echo "All good"

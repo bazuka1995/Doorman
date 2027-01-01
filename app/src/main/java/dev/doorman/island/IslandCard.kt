@@ -23,6 +23,7 @@ import dev.doorman.ui.waiting
 const val CARD = "doorman"
 const val PILL = "hotspot"
 const val ICON = "door"
+const val SHUT = "door shut"
 
 /** More would make the page higher than the Island allows. */
 const val MOST_SHOWN = 6
@@ -40,7 +41,7 @@ val DoorState.hasPage get() = link == Link.Ready
 /** The pill and the card open the same page, each under its own key. */
 fun DoorState.hasPageFor(itemKey: String) = hasPage && (itemKey == PILL || itemKey == IslandSurfaceKey.brief(CARD))
 
-/** The line under "Doorman". With a clock time, as a countdown would mean a new card every minute. */
+/** The line under "Hotspot". With a clock time, as a countdown would mean a new card every minute. */
 fun islandLine(s: DoorState, now: Now): String = when {
     s.link == Link.Checking -> "One moment"
     s.link != Link.Ready -> "Tap to start Shizuku"
@@ -60,7 +61,7 @@ private fun height(s: DoorState, now: Now): Int {
 
 /** A card in the Brief, always, and a pill while the hotspot is on. */
 fun islandPayload(s: DoorState, now: Now) = IslandPayload(items = listOfNotNull(pill(s, now)), briefCards = listOf(BriefCardPayload(
-    key = CARD, title = "Doorman", subtitle = islandLine(s, now), iconId = ICON,
+    key = CARD, title = "Hotspot", subtitle = islandLine(s, now), iconId = if (s.on) ICON else SHUT,
     pageHeightDp = if (s.hasPage) height(s, now) else null, onTap = if (s.hasPage) null else IslandAction(IslandActionType.OPEN_APP),
 )))
 

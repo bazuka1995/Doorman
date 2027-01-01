@@ -34,7 +34,7 @@ It needs [Shizuku](https://shizuku.rikka.app/), as Android keeps the hotspot's c
 
 ### In the Island
 
-If you use the [Island](https://github.com/sameerasw/Island) app (it used to be part of Essentials): open **Island apps** in it, turn on **Doorman** and tap **Allow**. While the hotspot is on, a door then shows beside the camera, with how many devices are connected. It turns red and says *Join?* when a device wants in. Tap it, or the Doorman card in the Brief, for the rest. On a locked phone the page shows how many devices are connected, but no names, and switches nothing.
+If you use the [Island](https://github.com/sameerasw/Island) app (it used to be part of Essentials): open **Island apps** in it, turn on **Doorman** and tap **Allow**. While the hotspot is on, a door then shows beside the camera, with how many devices are connected. It turns red and says *Join?* when a device wants in. Tap it, or the *Hotspot* card in the Brief, for the rest. On a locked phone the page shows how many devices are connected, but no names, and switches nothing.
 
 The notification that stays while the hotspot is on then says nothing new. To hide it, tap *Settings › Hide the lasting notification* in Doorman and turn off the switch at the top of the page that opens. Questions about who wants to join still come as notifications, as the Island makes no sound.
 

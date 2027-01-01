@@ -66,6 +66,7 @@ The person can share a report (Settings), which has the last 300 log lines and t
   chosen, that only counts; and *Only show in brief* for each app, so Doorman has no setting for it. The pill has no time in it, as the space beside the camera is small.
 - **The lasting notification can't be left out by the app**: Android demands one from whatever stays awake, and sets a channel that the app itself made silent back to low. Only the person can hide it, on Android's page for the channel (`Notices.WATCH`), which Settings opens once the Island is connected (the developer found it needless then, 30 Dec 2026).
   Doorman stays awake all the same. So nothing else may use that channel. Questions keep their notification, as the card can't draw attention, but can be answered on the Island's page too.
+- **The tile and the card in the Brief are called Hotspot**, as the developer asked on 1 Jan 2027; the app, and its name in the Island's list of apps, stay Doorman. Both show an open door while it's on and a shut one while it's off (`doorIcon`). The notifications and the pill only have the open one.
 - **On a locked phone the Island's page names nobody and switches nothing**, like the tile. Essentials keeps the last picture of the page and begins with it the next time, so an empty one is left behind (`onReleaseSurface`).
 
 - **The bar at the bottom** (`Glass.kt`) is how the developer wanted it, by a picture: a solid bar with a larger lens of clear glass over the open page. A shader bends what's behind (`Behind`, the page as it was

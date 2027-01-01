@@ -53,7 +53,7 @@
         <service
             android:name=".DoorTile"
             android:exported="true"
-            android:icon="@drawable/ic_door"
+            android:icon="@drawable/ic_door_shut"
             android:label="@string/tile"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
