@@ -35,7 +35,7 @@ tap() {
 # A page further on (left) or back (right).
 page() { [ "$1" = left ] && adb shell input swipe 900 1200 150 1200 200 || adb shell input swipe 150 1200 900 1200 200; sleep 1; }
 # A small picture in the log, as that's all a cloud session can read. The hotspot is a pretend one, so nothing in it is private.
-picture() { adb exec-out screencap -p > "$1.png"; convert "$1.png" -resize 400x -quality 70 "$1.jpg" 2>/dev/null || ffmpeg -v error -y -i "$1.png" -vf scale=400:-2 -q:v 6 "$1.jpg" && echo "SHOT $1 $(base64 -w0 "$1.jpg")"; }
+picture() { adb exec-out screencap -p > "$1.png"; convert "$1.png" -resize 400x -quality 70 "$1.jpg" 2>/dev/null || ffmpeg -v error -y -i "$1.png" -vf scale=400:-2 -q:v 6 "$1.jpg" 2>/dev/null || python3 -c 'import sys; from PIL import Image; i = Image.open(sys.argv[1] + ".png").convert("RGB"); i.resize((400, i.height * 400 // i.width)).save(sys.argv[1] + ".jpg", quality=70)' "$1" && echo "SHOT $1 $(base64 -w0 "$1.jpg")"; }
 top() { for _ in 1 2 3; do adb shell input swipe 500 900 500 1900 150; done; sleep 1; }
 # Text in what a command says, now or within half a minute.
 says() { for _ in $(seq 1 15); do grep -qE "$1" <<< "$(adb shell "$2")" && { echo "So it is: $3"; return; }; sleep 2; done; fail "$3"; }
